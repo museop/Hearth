@@ -11,12 +11,19 @@ MAX_OUTPUT_CHARS = 16000
 IGNORED_DIRS = {".git", "node_modules", ".venv", "__pycache__", "dist", ".pytest_cache"}
 
 
-def _resolve_path(raw_path: str, workspace_dir: str) -> Path:
+def _resolve_path(
+    raw_path: str,
+    workspace_dir: str,
+    restrict_to_workspace: bool = False,
+) -> Path:
     base = Path(workspace_dir).expanduser().resolve()
     expanded = Path(raw_path).expanduser()
-    if expanded.is_absolute():
-        return expanded.resolve()
-    return (base / expanded).resolve()
+    resolved = expanded.resolve() if expanded.is_absolute() else (base / expanded).resolve()
+    if restrict_to_workspace and not resolved.is_relative_to(base):
+        raise PermissionError(
+            f"Access denied: path '{raw_path}' is outside workspace_dir '{base}'."
+        )
+    return resolved
 
 
 def _truncate(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
@@ -25,11 +32,15 @@ def _truncate(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
     return text[:limit] + f"\n\n... [truncated {len(text) - limit} chars]"
 
 
-async def read_file(args: dict[str, Any], workspace_dir: str) -> str:
+async def read_file(
+    args: dict[str, Any],
+    workspace_dir: str,
+    restrict_to_workspace: bool = False,
+) -> str:
     path_str = str(args.get("path", "")).strip()
     if not path_str:
         return "Error: 'path' is required."
-    target = _resolve_path(path_str, workspace_dir)
+    target = _resolve_path(path_str, workspace_dir, restrict_to_workspace)
     if not target.exists():
         return f"Error: File not found: {target}"
     if target.is_dir():
@@ -47,10 +58,14 @@ async def read_file(args: dict[str, Any], workspace_dir: str) -> str:
     return _truncate(header + "\n".join(numbered))
 
 
-async def list_directory(args: dict[str, Any], workspace_dir: str) -> str:
+async def list_directory(
+    args: dict[str, Any],
+    workspace_dir: str,
+    restrict_to_workspace: bool = False,
+) -> str:
     path_str = str(args.get("path", ".")).strip() or "."
     max_depth = max(1, min(int(args.get("max_depth", 2)), 4))
-    root = _resolve_path(path_str, workspace_dir)
+    root = _resolve_path(path_str, workspace_dir, restrict_to_workspace)
     if not root.exists():
         return f"Error: Directory not found: {root}"
     if not root.is_dir():
@@ -81,12 +96,16 @@ async def list_directory(args: dict[str, Any], workspace_dir: str) -> str:
     return "\n".join(lines)
 
 
-async def search_files(args: dict[str, Any], workspace_dir: str) -> str:
+async def search_files(
+    args: dict[str, Any],
+    workspace_dir: str,
+    restrict_to_workspace: bool = False,
+) -> str:
     pattern = str(args.get("pattern", "")).strip()
     if not pattern:
         return "Error: 'pattern' is required."
     path_str = str(args.get("path", ".")).strip() or "."
-    root = _resolve_path(path_str, workspace_dir)
+    root = _resolve_path(path_str, workspace_dir, restrict_to_workspace)
     if not root.exists():
         return f"Error: Path not found: {root}"
 
@@ -119,24 +138,32 @@ async def search_files(args: dict[str, Any], workspace_dir: str) -> str:
     return "\n".join(matches)
 
 
-async def write_file(args: dict[str, Any], workspace_dir: str) -> str:
+async def write_file(
+    args: dict[str, Any],
+    workspace_dir: str,
+    restrict_to_workspace: bool = False,
+) -> str:
     path_str = str(args.get("path", "")).strip()
     if not path_str:
         return "Error: 'path' is required."
     content = str(args.get("content", ""))
-    target = _resolve_path(path_str, workspace_dir)
+    target = _resolve_path(path_str, workspace_dir, restrict_to_workspace)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(content, encoding="utf-8")
     return f"Successfully wrote {len(content)} chars to {target}."
 
 
-async def edit_file(args: dict[str, Any], workspace_dir: str) -> str:
+async def edit_file(
+    args: dict[str, Any],
+    workspace_dir: str,
+    restrict_to_workspace: bool = False,
+) -> str:
     path_str = str(args.get("path", "")).strip()
     target_text = str(args.get("target", ""))
     replacement = str(args.get("replacement", ""))
     if not path_str or not target_text:
         return "Error: 'path' and 'target' are required."
-    file_path = _resolve_path(path_str, workspace_dir)
+    file_path = _resolve_path(path_str, workspace_dir, restrict_to_workspace)
     if not file_path.exists():
         return f"Error: File not found: {file_path}"
 
@@ -153,6 +180,7 @@ def preview_file_diff(
     tool_name: str,
     args: dict[str, Any],
     workspace_dir: str,
+    restrict_to_workspace: bool = False,
 ) -> str | None:
     """Computes a unified diff preview for write_file / edit_file before approval."""
     if tool_name not in ("write_file", "edit_file"):
@@ -161,7 +189,7 @@ def preview_file_diff(
     if not path_str:
         return None
     try:
-        target = _resolve_path(path_str, workspace_dir)
+        target = _resolve_path(path_str, workspace_dir, restrict_to_workspace)
     except Exception:
         return None
 
@@ -198,12 +226,20 @@ def preview_file_diff(
     return _truncate("\n".join(diff_lines), limit=12000)
 
 
-async def run_shell(args: dict[str, Any], workspace_dir: str) -> str:
+async def run_shell(
+    args: dict[str, Any],
+    workspace_dir: str,
+    restrict_to_workspace: bool = False,
+) -> str:
     command = str(args.get("command", "")).strip()
     if not command:
         return "Error: 'command' is required."
     cwd_arg = args.get("cwd")
-    cwd = _resolve_path(str(cwd_arg), workspace_dir) if cwd_arg else Path(workspace_dir).expanduser().resolve()
+    cwd = (
+        _resolve_path(str(cwd_arg), workspace_dir, restrict_to_workspace)
+        if cwd_arg
+        else Path(workspace_dir).expanduser().resolve()
+    )
     timeout = max(1, min(int(args.get("timeout", 30)), 120))
 
     proc = await asyncio.create_subprocess_shell(

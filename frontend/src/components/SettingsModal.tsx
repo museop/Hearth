@@ -323,13 +323,22 @@ export function SettingsModal({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="md:col-span-2">
-              <label className="block text-xs text-zinc-400 mb-1">작업 디렉토리 (workspace_dir)</label>
+            <div className="md:col-span-2 space-y-1.5">
+              <label className="block text-xs text-zinc-400">작업 디렉토리 (workspace_dir)</label>
               <input
                 value={form.workspace_dir}
                 onChange={(e) => setForm({ ...form, workspace_dir: e.target.value })}
                 className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-100 text-xs font-mono focus:outline-none focus:border-violet-500"
               />
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-400 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={form.restrict_to_workspace}
+                  onChange={(e) => setForm({ ...form, restrict_to_workspace: e.target.checked })}
+                  className="rounded border-zinc-700 bg-zinc-900 accent-violet-500"
+                />
+                작업 디렉터리 내부로만 파일·셸 경로 접근 제한 (권장)
+              </label>
             </div>
             <div>
               <label className="block text-xs text-zinc-400 mb-1">도구 실행 승인 정책</label>

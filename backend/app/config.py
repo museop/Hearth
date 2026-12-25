@@ -19,6 +19,7 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "active_profile_id": None,
     "system_prompt": DEFAULT_SYSTEM_PROMPT,
     "workspace_dir": str(PROJECT_ROOT),
+    "restrict_to_workspace": True,
     "approval_mode": "risky_only",  # risky_only | always | never
     "max_steps": 15,
     "temperature": 0.7,
