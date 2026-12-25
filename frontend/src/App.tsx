@@ -26,6 +26,7 @@ const INITIAL_SETTINGS: Settings = {
   model: 'qwen3:8b',
   system_prompt: '',
   workspace_dir: '',
+  restrict_to_workspace: true,
   approval_mode: 'risky_only',
   max_steps: 15,
   temperature: 0.7,

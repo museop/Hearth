@@ -30,3 +30,63 @@ async def test_local_file_and_shell_tools(tmp_path: Path) -> None:
     shell_res = await local.run_shell({"command": "echo hi-from-shell"}, ws)
     assert "Exit code: 0" in shell_res
     assert "hi-from-shell" in shell_res
+
+
+@pytest.mark.asyncio
+async def test_workspace_boundary_restriction(tmp_path: Path) -> None:
+    from app.tools.registry import ToolRegistry
+
+    ws_dir = tmp_path / "workspace"
+    ws_dir.mkdir()
+    outside = tmp_path / "secret.txt"
+    outside.write_text("top-secret", encoding="utf-8")
+
+    registry = ToolRegistry()
+
+    # Relative ../ traversal blocked when restricted
+    res_rel = await registry.execute(
+        "read_file",
+        {"path": "../secret.txt"},
+        str(ws_dir),
+        restrict_to_workspace=True,
+    )
+    assert res_rel.startswith("Error: Access denied:")
+
+    # Absolute path outside workspace blocked when restricted
+    res_abs = await registry.execute(
+        "write_file",
+        {"path": str(tmp_path / "evil.txt"), "content": "x"},
+        str(ws_dir),
+        restrict_to_workspace=True,
+    )
+    assert res_abs.startswith("Error: Access denied:")
+    assert not (tmp_path / "evil.txt").exists()
+
+    # run_shell cwd outside workspace blocked when restricted
+    res_cwd = await registry.execute(
+        "run_shell",
+        {"command": "pwd", "cwd": str(tmp_path)},
+        str(ws_dir),
+        restrict_to_workspace=True,
+    )
+    assert res_cwd.startswith("Error: Access denied:")
+
+    # Symlink escaping workspace blocked when restricted
+    escape_link = ws_dir / "link.txt"
+    escape_link.symlink_to(outside)
+    res_sym = await registry.execute(
+        "read_file",
+        {"path": "link.txt"},
+        str(ws_dir),
+        restrict_to_workspace=True,
+    )
+    assert res_sym.startswith("Error: Access denied:")
+
+    # Same path allowed when restrict_to_workspace=False
+    res_unrestricted = await registry.execute(
+        "read_file",
+        {"path": "../secret.txt"},
+        str(ws_dir),
+        restrict_to_workspace=False,
+    )
+    assert "top-secret" in res_unrestricted

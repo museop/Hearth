@@ -263,7 +263,12 @@ class AgentRunner:
                         tc_name, settings.approval_mode
                     ) and not self.approvals.is_tool_allowed_for_session(session_id, tc_name):
                         approval_id, future = self.approvals.create(session_id)
-                        diff_preview = preview_file_diff(tc_name, tc_args, settings.workspace_dir)
+                        diff_preview = preview_file_diff(
+                            tc_name,
+                            tc_args,
+                            settings.workspace_dir,
+                            restrict_to_workspace=settings.restrict_to_workspace,
+                        )
                         yield (
                             "approval_required",
                             {
@@ -318,7 +323,12 @@ class AgentRunner:
                         },
                     )
 
-                    result_text = await self.registry.execute(tc_name, tc_args, settings.workspace_dir)
+                    result_text = await self.registry.execute(
+                        tc_name,
+                        tc_args,
+                        settings.workspace_dir,
+                        restrict_to_workspace=settings.restrict_to_workspace,
+                    )
                     status = "error" if result_text.startswith("Error:") else "done"
                     tool_msg = self.db.add_message(
                         session_id=session_id,

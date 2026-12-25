@@ -15,6 +15,7 @@ class Settings(BaseModel):
     active_profile_id: str | None = None
     system_prompt: str = ""
     workspace_dir: str = ""
+    restrict_to_workspace: bool = True
     approval_mode: ApprovalMode = "risky_only"
     max_steps: int = Field(default=15, ge=1, le=50)
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
@@ -27,6 +28,7 @@ class SettingsUpdate(BaseModel):
     active_profile_id: str | None = None
     system_prompt: str | None = None
     workspace_dir: str | None = None
+    restrict_to_workspace: bool | None = None
     approval_mode: ApprovalMode | None = None
     max_steps: int | None = Field(default=None, ge=1, le=50)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)

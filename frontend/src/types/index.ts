@@ -8,6 +8,7 @@ export interface Settings {
   active_profile_id?: string | null
   system_prompt: string
   workspace_dir: string
+  restrict_to_workspace: boolean
   approval_mode: ApprovalMode
   max_steps: number
   temperature: number

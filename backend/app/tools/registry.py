@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Literal
 
@@ -196,11 +197,22 @@ class ToolRegistry:
             return True
         return tool.risk_level == "risky"
 
-    async def execute(self, tool_name: str, arguments: dict[str, Any], workspace_dir: str) -> str:
+    async def execute(
+        self,
+        tool_name: str,
+        arguments: dict[str, Any],
+        workspace_dir: str,
+        restrict_to_workspace: bool = False,
+    ) -> str:
         tool = self.get(tool_name)
         if tool is None:
             return f"Error: Unknown tool '{tool_name}'."
         try:
+            sig = inspect.signature(tool.handler)
+            if "restrict_to_workspace" in sig.parameters:
+                return await tool.handler(arguments, workspace_dir, restrict_to_workspace=restrict_to_workspace)  # type: ignore[call-arg]
             return await tool.handler(arguments, workspace_dir)
+        except PermissionError as exc:
+            return f"Error: {exc}"
         except Exception as exc:
             return f"Error executing '{tool_name}': {exc}"
