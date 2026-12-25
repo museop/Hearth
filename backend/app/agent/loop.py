@@ -7,7 +7,7 @@ from typing import Any, AsyncIterator, Callable
 from app.agent.approvals import ApprovalManager
 from app.db import Database
 from app.llm.client import OpenAICompatClient
-from app.schemas import ApprovalDecision, MessageResponse, Settings
+from app.schemas import ApprovalDecision, CompactResponse, MessageResponse, Settings
 from app.tools.registry import ToolRegistry
 
 ClientFactory = Callable[[Settings], OpenAICompatClient]
@@ -15,6 +15,15 @@ ClientFactory = Callable[[Settings], OpenAICompatClient]
 
 def _default_client_factory(settings: Settings) -> OpenAICompatClient:
     return OpenAICompatClient(base_url=settings.base_url, api_key=settings.api_key)
+
+
+def estimate_tokens(messages: list[dict[str, Any]]) -> int:
+    total_chars = 0
+    for m in messages:
+        total_chars += len(str(m.get("content") or ""))
+        if m.get("tool_calls"):
+            total_chars += len(json.dumps(m["tool_calls"], ensure_ascii=False))
+    return max(1, total_chars // 3)
 
 
 def _format_openai_messages(
@@ -31,7 +40,14 @@ def _format_openai_messages(
         msgs.append({"role": "system", "content": system_text})
 
     for m in history:
-        if m.role == "user":
+        if m.role == "system" and m.status == "compacted":
+            msgs.append(
+                {
+                    "role": "system",
+                    "content": f"Summary of earlier conversation:\n{m.content}",
+                }
+            )
+        elif m.role == "user":
             msgs.append({"role": "user", "content": m.content})
         elif m.role == "assistant":
             entry: dict[str, Any] = {"role": "assistant", "content": m.content or ""}
@@ -130,6 +146,7 @@ class AgentRunner:
                 content_parts: list[str] = []
                 thinking_parts: list[str] = []
                 tool_calls_out: list[dict[str, Any]] = []
+                step_usage: dict[str, int] | None = None
 
                 async for ev in client.stream_chat(
                     messages=openai_messages,
@@ -146,6 +163,7 @@ class AgentRunner:
                         content_parts.append(ev.text)
                         yield ("content_delta", {"delta": ev.text})
                     elif ev.kind == "done":
+                        step_usage = ev.usage
                         for tc in ev.tool_calls:
                             tool_calls_out.append(
                                 {
@@ -157,6 +175,27 @@ class AgentRunner:
 
                 full_content = "".join(content_parts)
                 full_thinking = "".join(thinking_parts)
+
+                # Record and emit token usage (real if provider supports it, else estimated)
+                estimated = step_usage is None
+                if step_usage is not None:
+                    prompt_tokens = step_usage["prompt_tokens"]
+                    completion_tokens = step_usage["completion_tokens"]
+                    total_tokens = step_usage["total_tokens"]
+                else:
+                    prompt_tokens = estimate_tokens(openai_messages)
+                    completion_tokens = max(1, (len(full_content) + len(full_thinking)) // 3)
+                    total_tokens = prompt_tokens + completion_tokens
+                self.db.update_session_tokens(session_id, prompt_tokens, completion_tokens)
+                yield (
+                    "usage",
+                    {
+                        "prompt_tokens": prompt_tokens,
+                        "completion_tokens": completion_tokens,
+                        "total_tokens": total_tokens,
+                        "estimated": estimated,
+                    },
+                )
 
                 if cancel_event.is_set():
                     if full_content or full_thinking:
@@ -263,3 +302,80 @@ class AgentRunner:
         finally:
             self._cancel_events.pop(session_id, None)
             self.approvals.cancel_session(session_id)
+
+    async def compact_session(self, session_id: str, keep_recent: int = 4) -> CompactResponse:
+        history = self.db.list_messages(session_id)
+        if not history:
+            return CompactResponse(
+                summary="",
+                removed_count=0,
+                remaining_count=0,
+                estimated_tokens=0,
+            )
+
+        # Keep recent tail while never splitting an assistant tool_call from its tool result
+        cut_idx = max(0, len(history) - keep_recent) if keep_recent > 0 else len(history)
+        while cut_idx > 0 and cut_idx < len(history) and history[cut_idx].role == "tool":
+            cut_idx -= 1
+
+        to_summarize = history[:cut_idx]
+        if not to_summarize:
+            settings = self.db.get_settings()
+            est = estimate_tokens(_format_openai_messages(history, settings))
+            return CompactResponse(
+                summary="",
+                removed_count=0,
+                remaining_count=len(history),
+                estimated_tokens=est,
+            )
+
+        transcript_lines: list[str] = []
+        for m in to_summarize:
+            label = f"tool({m.tool_name})" if m.role == "tool" else m.role
+            body = (m.content or "").strip()
+            if len(body) > 1500:
+                body = body[:1500] + "... [truncated]"
+            if m.tool_calls:
+                calls = ", ".join(tc.name for tc in m.tool_calls)
+                body = (body + f" [called tools: {calls}]").strip()
+            transcript_lines.append(f"[{label}]: {body}")
+
+        settings = self.db.get_settings()
+        client = self._client_factory(settings)
+        summary_prompt = [
+            {
+                "role": "system",
+                "content": (
+                    "Summarize the following conversation concisely so an AI assistant can continue "
+                    "without losing key facts, file paths, decisions, errors, or pending tasks. "
+                    "Use bullet points in the same language as the conversation."
+                ),
+            },
+            {"role": "user", "content": "\n".join(transcript_lines)},
+        ]
+        summary_text = await client.complete_text(
+            messages=summary_prompt,
+            model=settings.model,
+            temperature=0.2,
+        )
+        if not summary_text:
+            summary_text = "이전 대화가 요약되었습니다."
+
+        first_created = to_summarize[0].created_at
+        remove_ids = [m.id for m in to_summarize]
+        self.db.replace_messages_with_summary(
+            session_id=session_id,
+            remove_ids=remove_ids,
+            summary_text=summary_text,
+            first_created_at=first_created,
+        )
+
+        remaining = self.db.list_messages(session_id)
+        est = estimate_tokens(_format_openai_messages(remaining, settings))
+        self.db.update_session_tokens(session_id, est, 0)
+        return CompactResponse(
+            summary=summary_text,
+            removed_count=len(remove_ids),
+            remaining_count=len(remaining),
+            estimated_tokens=est,
+        )

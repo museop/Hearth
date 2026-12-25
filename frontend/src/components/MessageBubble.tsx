@@ -1,7 +1,8 @@
+import { useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import { Bot, User } from 'lucide-react'
+import { Bot, ChevronDown, ChevronRight, FileText, User } from 'lucide-react'
 import type { Message, PendingApproval } from '../types'
 import { ThinkingBlock } from './ThinkingBlock'
 import { ToolCallCard } from './ToolCallCard'
@@ -23,6 +24,35 @@ export function MessageBubble({
   onApprove,
   onReject,
 }: MessageBubbleProps) {
+  const [summaryOpen, setSummaryOpen] = useState(false)
+
+  if (message.role === 'system' && message.status === 'compacted') {
+    return (
+      <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 overflow-hidden text-xs">
+        <button
+          type="button"
+          onClick={() => setSummaryOpen((v) => !v)}
+          className="w-full flex items-center gap-2 px-3 py-2 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 transition-colors cursor-pointer"
+        >
+          <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span className="font-medium">이전 대화 요약 (압축됨)</span>
+          <span className="ml-auto">
+            {summaryOpen ? (
+              <ChevronDown className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5" />
+            )}
+          </span>
+        </button>
+        {summaryOpen && (
+          <div className="px-3.5 pb-3 pt-1 border-t border-zinc-800/80 text-zinc-300 whitespace-pre-wrap leading-relaxed">
+            {message.content}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   if (message.role === 'tool' || message.role === 'system') {
     return null
   }

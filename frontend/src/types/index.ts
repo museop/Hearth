@@ -25,8 +25,17 @@ export interface ProviderProfile {
 export interface Session {
   id: string
   title: string
+  prompt_tokens: number
+  completion_tokens: number
   created_at: string
   updated_at: string
+}
+
+export interface CompactResult {
+  summary: string
+  removed_count: number
+  remaining_count: number
+  estimated_tokens: number
 }
 
 export interface ToolCallData {
