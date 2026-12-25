@@ -42,3 +42,7 @@ cd backend && uv run pytest
 - 로컬 미리보기: `python3 -m http.server -d docs 4000` 실행 후 `http://127.0.0.1:4000` 접속
 - GitHub Pages 배포: 저장소 `Settings → Pages → Build and deployment`에서 `Deploy from a branch`, 브랜치 `main`, 폴더 `/docs` 선택
 - 마크다운 원본: [docs/README.md](./docs/README.md)
+
+## 라이선스
+
+[MIT License](./LICENSE)
