@@ -110,6 +110,11 @@ class MessageResponse(BaseModel):
 
 class ChatRequest(BaseModel):
     content: str = Field(min_length=1)
+    enable_thinking: bool = True
+
+
+class RegenerateRequest(BaseModel):
+    enable_thinking: bool = True
 
 
 class TruncateMessagesRequest(BaseModel):

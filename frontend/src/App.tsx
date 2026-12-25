@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import { Bot, Loader2, Minimize2, RefreshCw, Send, ShieldCheck, Square, Sparkles } from 'lucide-react'
+import { Bot, Brain, Loader2, Minimize2, RefreshCw, Send, ShieldCheck, Square, Sparkles } from 'lucide-react'
 import { api, streamChatTurn, streamRegenerateTurn } from './api/client'
 import { McpModal } from './components/McpModal'
 import { MessageBubble } from './components/MessageBubble'
@@ -44,6 +44,13 @@ export function App() {
   const [mcpServers, setMcpServers] = useState<McpServer[]>([])
 
   const [input, setInput] = useState('')
+  const [enableThinking, setEnableThinking] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('hearth_enable_thinking') !== 'false'
+    } catch {
+      return true
+    }
+  })
   const [isStreaming, setIsStreaming] = useState(false)
   const [compacting, setCompacting] = useState(false)
   const [draft, setDraft] = useState<StreamingDraft | null>(null)
@@ -328,7 +335,7 @@ export function App() {
 
     if (!promptOverride) setInput('')
     await runStream(sessionId, (onEvent, signal) =>
-      streamChatTurn(sessionId, text, onEvent, signal),
+      streamChatTurn(sessionId, text, onEvent, signal, enableThinking),
     )
   }
 
@@ -339,7 +346,7 @@ export function App() {
     const keepCount = messages.length - lastUserIdx
     setMessages((prev) => prev.slice(0, keepCount))
     await runStream(activeSessionId, (onEvent, signal) =>
-      streamRegenerateTurn(activeSessionId, onEvent, signal),
+      streamRegenerateTurn(activeSessionId, onEvent, signal, enableThinking),
     )
   }
 
@@ -349,7 +356,7 @@ export function App() {
       const remaining = await api.truncateMessages(activeSessionId, messageId, true)
       setMessages(remaining)
       await runStream(activeSessionId, (onEvent, signal) =>
-        streamChatTurn(activeSessionId, newContent, onEvent, signal),
+        streamChatTurn(activeSessionId, newContent, onEvent, signal, enableThinking),
       )
     } catch (e) {
       setStreamError(e instanceof Error ? e.message : '수정 재전송 실패')
@@ -659,6 +666,30 @@ export function App() {
                 disabled={isStreaming}
                 className="flex-1 bg-transparent resize-none text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none max-h-40 py-1"
               />
+              <button
+                type="button"
+                disabled={isStreaming}
+                onClick={() => {
+                  setEnableThinking((prev) => {
+                    const next = !prev
+                    try {
+                      localStorage.setItem('hearth_enable_thinking', String(next))
+                    } catch {
+                      // ignore storage error
+                    }
+                    return next
+                  })
+                }}
+                title={enableThinking ? '추론(Thinking) 모드 켜짐 — 클릭해 끄기' : '추론(Thinking) 모드 꺼짐 — 클릭해 켜기'}
+                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer shrink-0 disabled:opacity-40 ${
+                  enableThinking
+                    ? 'border-violet-500/50 bg-violet-950/40 text-violet-300'
+                    : 'border-zinc-800 bg-zinc-950 text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                <Brain className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{enableThinking ? 'Think ON' : 'Think OFF'}</span>
+              </button>
               {isStreaming ? (
                 <button
                   type="button"
