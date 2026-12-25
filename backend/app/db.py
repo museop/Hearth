@@ -12,6 +12,7 @@ from typing import Any, Iterator
 from app.config import DEFAULT_DB_PATH, DEFAULT_SETTINGS
 from app.schemas import (
     McpServerCreate,
+    McpServerUpdate,
     MessageResponse,
     ProviderProfileCreate,
     ProviderProfileResponse,
@@ -437,6 +438,41 @@ class Database:
             )
             row = conn.execute("SELECT * FROM mcp_servers WHERE id = ?", (server_id,)).fetchone()
         return self._row_to_mcp(row)
+
+    def update_mcp_server(self, server_id: str, payload: McpServerUpdate) -> dict[str, Any] | None:
+        existing = self.get_mcp_server(server_id)
+        if existing is None:
+            return None
+        name = payload.name if payload.name is not None else existing["name"]
+        transport = payload.transport if payload.transport is not None else existing["transport"]
+        command = payload.command if payload.command is not None else existing["command"]
+        args = payload.args if payload.args is not None else existing["args"]
+        env = payload.env if payload.env is not None else existing["env"]
+        url = payload.url if payload.url is not None else existing["url"]
+        headers = payload.headers if payload.headers is not None else existing["headers"]
+        enabled = payload.enabled if payload.enabled is not None else existing["enabled"]
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE mcp_servers
+                SET name = ?, transport = ?, command = ?, args_json = ?, env_json = ?,
+                    url = ?, headers_json = ?, enabled = ?
+                WHERE id = ?
+                """,
+                (
+                    name,
+                    transport,
+                    command,
+                    json.dumps(args, ensure_ascii=False),
+                    json.dumps(env, ensure_ascii=False),
+                    url,
+                    json.dumps(headers, ensure_ascii=False),
+                    1 if enabled else 0,
+                    server_id,
+                ),
+            )
+            row = conn.execute("SELECT * FROM mcp_servers WHERE id = ?", (server_id,)).fetchone()
+        return self._row_to_mcp(row) if row else None
 
     def delete_mcp_server(self, server_id: str) -> bool:
         with self._connect() as conn:

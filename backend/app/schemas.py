@@ -147,6 +147,17 @@ class McpServerCreate(BaseModel):
     enabled: bool = True
 
 
+class McpServerUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    transport: McpTransport | None = None
+    command: str | None = None
+    args: list[str] | None = None
+    env: dict[str, str] | None = None
+    url: str | None = None
+    headers: dict[str, str] | None = None
+    enabled: bool | None = None
+
+
 class McpToolSummary(BaseModel):
     name: str
     original_name: str
