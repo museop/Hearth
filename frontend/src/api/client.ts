@@ -2,6 +2,7 @@ import type {
   McpServer,
   McpTransport,
   Message,
+  ProviderProfile,
   Session,
   Settings,
   ToolInfo,
@@ -63,6 +64,37 @@ export const api = {
     jsonRequest<Settings>('/api/settings', {
       method: 'PUT',
       body: JSON.stringify(patch),
+    }),
+  listProfiles: () => jsonRequest<ProviderProfile[]>('/api/profiles'),
+  createProfile: (payload: {
+    name: string
+    base_url: string
+    api_key: string
+    default_model: string
+  }) =>
+    jsonRequest<ProviderProfile>('/api/profiles', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateProfile: (
+    id: string,
+    payload: Partial<{
+      name: string
+      base_url: string
+      api_key: string
+      default_model: string
+    }>,
+  ) =>
+    jsonRequest<ProviderProfile>(`/api/profiles/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteProfile: (id: string) =>
+    jsonRequest<void>(`/api/profiles/${id}`, { method: 'DELETE' }),
+  activateProfile: (id: string, model?: string) =>
+    jsonRequest<Settings>(`/api/profiles/${id}/activate`, {
+      method: 'POST',
+      body: JSON.stringify(model ? { model } : {}),
     }),
   listModels: (baseUrl?: string, apiKey?: string) => {
     const params = new URLSearchParams()

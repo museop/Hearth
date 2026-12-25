@@ -1,27 +1,41 @@
 import { useEffect, useState } from 'react'
-import { Loader2, RefreshCw, Save, Wrench, X } from 'lucide-react'
+import { Check, Loader2, Plus, RefreshCw, Save, Trash2, Wrench, X } from 'lucide-react'
 import { api } from '../api/client'
-import type { ApprovalMode, Settings, ToolInfo } from '../types'
+import type { ApprovalMode, ProviderProfile, Settings, ToolInfo } from '../types'
 
 interface SettingsModalProps {
   open: boolean
   settings: Settings
+  profiles: ProviderProfile[]
   tools: ToolInfo[]
   onClose: () => void
   onSaved: (updated: Settings) => void
+  onProfilesChanged: () => Promise<void>
 }
 
-export function SettingsModal({ open, settings, tools, onClose, onSaved }: SettingsModalProps) {
+export function SettingsModal({
+  open,
+  settings,
+  profiles,
+  tools,
+  onClose,
+  onSaved,
+  onProfilesChanged,
+}: SettingsModalProps) {
   const [form, setForm] = useState<Settings>(settings)
   const [models, setModels] = useState<string[]>([])
   const [loadingModels, setLoadingModels] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const [newProfileName, setNewProfileName] = useState('')
+  const [profileBusy, setProfileBusy] = useState(false)
+
   useEffect(() => {
     if (open) {
       setForm(settings)
       setError(null)
+      setNewProfileName('')
     }
   }, [open, settings])
 
@@ -48,6 +62,16 @@ export function SettingsModal({ open, settings, tools, onClose, onSaved }: Setti
     setError(null)
     try {
       const updated = await api.updateSettings(form)
+      if (form.active_profile_id) {
+        await api
+          .updateProfile(form.active_profile_id, {
+            base_url: form.base_url,
+            api_key: form.api_key,
+            default_model: form.model,
+          })
+          .catch(() => {})
+      }
+      await onProfilesChanged()
       onSaved(updated)
       onClose()
     } catch (e) {
@@ -57,28 +81,90 @@ export function SettingsModal({ open, settings, tools, onClose, onSaved }: Setti
     }
   }
 
+  const handleSaveAsProfile = async () => {
+    const name = newProfileName.trim()
+    if (!name) return
+    setProfileBusy(true)
+    setError(null)
+    try {
+      const created = await api.createProfile({
+        name,
+        base_url: form.base_url.trim(),
+        api_key: form.api_key,
+        default_model: form.model.trim(),
+      })
+      const activated = await api.activateProfile(created.id)
+      setForm(activated)
+      setNewProfileName('')
+      await onProfilesChanged()
+      onSaved(activated)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '프로필 생성 실패')
+    } finally {
+      setProfileBusy(false)
+    }
+  }
+
+  const handleActivateProfile = async (profileId: string) => {
+    setProfileBusy(true)
+    setError(null)
+    try {
+      const updated = await api.activateProfile(profileId)
+      setForm(updated)
+      setModels([])
+      await onProfilesChanged()
+      onSaved(updated)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '프로필 전환 실패')
+    } finally {
+      setProfileBusy(false)
+    }
+  }
+
+  const handleDeleteProfile = async (profileId: string) => {
+    setProfileBusy(true)
+    setError(null)
+    try {
+      await api.deleteProfile(profileId)
+      if (form.active_profile_id === profileId) {
+        setForm((prev) => ({ ...prev, active_profile_id: null }))
+      }
+      await onProfilesChanged()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '프로필 삭제 실패')
+    } finally {
+      setProfileBusy(false)
+    }
+  }
+
   const applyPreset = (preset: 'ollama' | 'openai' | 'openrouter') => {
     if (preset === 'ollama') {
       setForm((prev) => ({
         ...prev,
+        active_profile_id: null,
         base_url: 'http://127.0.0.1:11434/v1',
         api_key: 'ollama',
         model: 'qwen3:8b',
       }))
+      setNewProfileName('Ollama (로컬)')
     } else if (preset === 'openai') {
       setForm((prev) => ({
         ...prev,
+        active_profile_id: null,
         base_url: 'https://api.openai.com/v1',
         api_key: '',
         model: 'gpt-4o-mini',
       }))
+      setNewProfileName('OpenAI')
     } else {
       setForm((prev) => ({
         ...prev,
+        active_profile_id: null,
         base_url: 'https://openrouter.ai/api/v1',
         api_key: '',
         model: 'openai/gpt-4o-mini',
       }))
+      setNewProfileName('OpenRouter')
     }
   }
 
@@ -97,18 +183,65 @@ export function SettingsModal({ open, settings, tools, onClose, onSaved }: Setti
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto text-sm">
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-zinc-500">프리셋:</span>
-            {(['ollama', 'openai', 'openrouter'] as const).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => applyPreset(p)}
-                className="px-2.5 py-1 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-300 cursor-pointer"
-              >
-                {p === 'ollama' ? 'Ollama (로컬)' : p === 'openai' ? 'OpenAI' : 'OpenRouter'}
-              </button>
-            ))}
+          {/* Saved provider profiles */}
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-zinc-300">
+                저장된 프로바이더 프로필 ({profiles.length})
+              </span>
+              <div className="flex items-center gap-1.5">
+                {(['ollama', 'openai', 'openrouter'] as const).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => applyPreset(p)}
+                    className="px-2 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                  >
+                    + {p === 'ollama' ? 'Ollama' : p === 'openai' ? 'OpenAI' : 'OpenRouter'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {profiles.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {profiles.map((p) => {
+                  const active = form.active_profile_id === p.id
+                  return (
+                    <div
+                      key={p.id}
+                      className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs ${
+                        active
+                          ? 'border-violet-500/60 bg-violet-950/40 text-violet-200'
+                          : 'border-zinc-800 bg-zinc-900 text-zinc-300'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        disabled={profileBusy}
+                        onClick={() => handleActivateProfile(p.id)}
+                        className="inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        {active && <Check className="w-3 h-3 text-violet-400" />}
+                        <span>{p.name}</span>
+                        <span className="text-[11px] text-zinc-500 font-mono">({p.default_model})</span>
+                      </button>
+                      {profiles.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={profileBusy}
+                          onClick={() => handleDeleteProfile(p.id)}
+                          title="프로필 삭제"
+                          className="ml-0.5 p-0.5 rounded hover:bg-rose-900/50 text-zinc-500 hover:text-rose-300 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -168,6 +301,25 @@ export function SettingsModal({ open, settings, tools, onClose, onSaved }: Setti
                 </select>
               )}
             </div>
+          </div>
+
+          {/* Save current endpoint as new profile */}
+          <div className="flex gap-2 items-center">
+            <input
+              value={newProfileName}
+              onChange={(e) => setNewProfileName(e.target.value)}
+              placeholder="새 프로필 이름 (현재 URL/Key/모델 저장)"
+              className="flex-1 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-100 text-xs placeholder-zinc-500 focus:outline-none focus:border-violet-500"
+            />
+            <button
+              type="button"
+              disabled={profileBusy || !newProfileName.trim()}
+              onClick={handleSaveAsProfile}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-xs text-zinc-200 cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              프로필로 저장
+            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

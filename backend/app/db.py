@@ -10,7 +10,17 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from app.config import DEFAULT_DB_PATH, DEFAULT_SETTINGS
-from app.schemas import McpServerCreate, MessageResponse, SessionResponse, Settings, SettingsUpdate, ToolCallData
+from app.schemas import (
+    McpServerCreate,
+    MessageResponse,
+    ProviderProfileCreate,
+    ProviderProfileResponse,
+    ProviderProfileUpdate,
+    SessionResponse,
+    Settings,
+    SettingsUpdate,
+    ToolCallData,
+)
 
 
 def _utc_now() -> str:
@@ -82,12 +92,53 @@ class Database:
                     enabled INTEGER NOT NULL DEFAULT 1,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS provider_profiles (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE,
+                    base_url TEXT NOT NULL,
+                    api_key TEXT NOT NULL DEFAULT '',
+                    default_model TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             for key, value in DEFAULT_SETTINGS.items():
                 conn.execute(
                     "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
                     (key, json.dumps(value)),
+                )
+
+            # Seed an initial profile from existing settings if none exist yet
+            count = conn.execute("SELECT COUNT(*) FROM provider_profiles").fetchone()[0]
+            if count == 0:
+                rows = conn.execute("SELECT key, value FROM settings").fetchall()
+                cfg = dict(DEFAULT_SETTINGS)
+                for row in rows:
+                    try:
+                        cfg[row["key"]] = json.loads(row["value"])
+                    except json.JSONDecodeError:
+                        cfg[row["key"]] = row["value"]
+                profile_id = str(uuid.uuid4())
+                now = _utc_now()
+                conn.execute(
+                    """
+                    INSERT INTO provider_profiles (id, name, base_url, api_key, default_model, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        profile_id,
+                        "Ollama (로컬)",
+                        str(cfg.get("base_url") or DEFAULT_SETTINGS["base_url"]),
+                        str(cfg.get("api_key") or DEFAULT_SETTINGS["api_key"]),
+                        str(cfg.get("model") or DEFAULT_SETTINGS["model"]),
+                        now,
+                    ),
+                )
+                conn.execute(
+                    "INSERT INTO settings (key, value) VALUES ('active_profile_id', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (json.dumps(profile_id),),
                 )
 
     # ---- Settings ----
@@ -104,6 +155,8 @@ class Database:
 
     def update_settings(self, update: SettingsUpdate) -> Settings:
         patch = update.model_dump(exclude_none=True)
+        if "active_profile_id" in update.model_fields_set and update.active_profile_id is None:
+            patch["active_profile_id"] = None
         if patch:
             with self._connect() as conn:
                 for key, value in patch.items():
@@ -295,6 +348,117 @@ class Database:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM mcp_servers WHERE id = ?", (server_id,))
         return cur.rowcount > 0
+
+    # ---- Provider Profiles ----
+    def list_profiles(self) -> list[ProviderProfileResponse]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, name, base_url, api_key, default_model, created_at "
+                "FROM provider_profiles ORDER BY created_at ASC"
+            ).fetchall()
+        return [ProviderProfileResponse(**dict(r)) for r in rows]
+
+    def get_profile(self, profile_id: str) -> ProviderProfileResponse | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, name, base_url, api_key, default_model, created_at "
+                "FROM provider_profiles WHERE id = ?",
+                (profile_id,),
+            ).fetchone()
+        return ProviderProfileResponse(**dict(row)) if row else None
+
+    def create_profile(self, payload: ProviderProfileCreate) -> ProviderProfileResponse:
+        profile_id = str(uuid.uuid4())
+        now = _utc_now()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO provider_profiles (id, name, base_url, api_key, default_model, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    profile_id,
+                    payload.name.strip(),
+                    payload.base_url.strip(),
+                    payload.api_key,
+                    payload.default_model.strip(),
+                    now,
+                ),
+            )
+            row = conn.execute(
+                "SELECT id, name, base_url, api_key, default_model, created_at "
+                "FROM provider_profiles WHERE id = ?",
+                (profile_id,),
+            ).fetchone()
+        return ProviderProfileResponse(**dict(row))
+
+    def update_profile(
+        self,
+        profile_id: str,
+        payload: ProviderProfileUpdate,
+    ) -> ProviderProfileResponse | None:
+        existing = self.get_profile(profile_id)
+        if existing is None:
+            return None
+        name = payload.name.strip() if payload.name is not None else existing.name
+        base_url = payload.base_url.strip() if payload.base_url is not None else existing.base_url
+        api_key = payload.api_key if payload.api_key is not None else existing.api_key
+        default_model = (
+            payload.default_model.strip()
+            if payload.default_model is not None
+            else existing.default_model
+        )
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE provider_profiles
+                SET name = ?, base_url = ?, api_key = ?, default_model = ?
+                WHERE id = ?
+                """,
+                (name, base_url, api_key, default_model, profile_id),
+            )
+            active_row = conn.execute(
+                "SELECT value FROM settings WHERE key = 'active_profile_id'"
+            ).fetchone()
+            if active_row and json.loads(active_row["value"]) == profile_id:
+                for k, v in (
+                    ("base_url", base_url),
+                    ("api_key", api_key),
+                    ("model", default_model),
+                ):
+                    conn.execute(
+                        "INSERT INTO settings (key, value) VALUES (?, ?) "
+                        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        (k, json.dumps(v)),
+                    )
+        return self.get_profile(profile_id)
+
+    def delete_profile(self, profile_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM provider_profiles WHERE id = ?", (profile_id,))
+            if cur.rowcount > 0:
+                active_row = conn.execute(
+                    "SELECT value FROM settings WHERE key = 'active_profile_id'"
+                ).fetchone()
+                if active_row and json.loads(active_row["value"]) == profile_id:
+                    conn.execute(
+                        "UPDATE settings SET value = 'null' WHERE key = 'active_profile_id'"
+                    )
+        return cur.rowcount > 0
+
+    def activate_profile(self, profile_id: str, model_override: str | None = None) -> Settings | None:
+        profile = self.get_profile(profile_id)
+        if profile is None:
+            return None
+        chosen_model = (model_override or "").strip() or profile.default_model
+        return self.update_settings(
+            SettingsUpdate(
+                base_url=profile.base_url,
+                api_key=profile.api_key,
+                model=chosen_model,
+                active_profile_id=profile.id,
+            )
+        )
 
     @staticmethod
     def _row_to_mcp(row: sqlite3.Row) -> dict[str, Any]:
