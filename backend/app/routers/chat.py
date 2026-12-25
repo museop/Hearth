@@ -27,11 +27,15 @@ async def stream_chat(
     if ctx.agent.is_running(session_id):
         raise HTTPException(status_code=409, detail="Session already has an active generation running")
 
+    if not payload.content.strip() and not payload.attachments:
+        raise HTTPException(status_code=422, detail="Message content or attachment is required")
+
     async def event_generator() -> AsyncIterator[str]:
         async for event_name, data in ctx.agent.run_turn(
             session_id,
             payload.content,
             enable_thinking=payload.enable_thinking,
+            attachments=payload.attachments,
         ):
             yield _sse_frame(event_name, data)
 

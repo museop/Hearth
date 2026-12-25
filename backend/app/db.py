@@ -11,6 +11,7 @@ from typing import Any, Iterator
 
 from app.config import DEFAULT_DB_PATH, DEFAULT_SETTINGS
 from app.schemas import (
+    AttachmentData,
     McpServerCreate,
     McpServerUpdate,
     MessageResponse,
@@ -72,6 +73,7 @@ class Database:
                     content TEXT NOT NULL DEFAULT '',
                     thinking TEXT NOT NULL DEFAULT '',
                     tool_calls_json TEXT NOT NULL DEFAULT '[]',
+                    attachments_json TEXT NOT NULL DEFAULT '[]',
                     tool_call_id TEXT,
                     tool_name TEXT,
                     status TEXT NOT NULL DEFAULT 'done',
@@ -135,6 +137,13 @@ class Database:
                 conn.execute("ALTER TABLE sessions ADD COLUMN prompt_tokens INTEGER NOT NULL DEFAULT 0")
             if "completion_tokens" not in session_cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0")
+
+            msg_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(messages)").fetchall()
+            }
+            if "attachments_json" not in msg_cols:
+                conn.execute("ALTER TABLE messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'")
 
             # Seed default prompt presets if empty
             preset_count = conn.execute("SELECT COUNT(*) FROM prompt_presets").fetchone()[0]
@@ -319,7 +328,7 @@ class Database:
             rows = conn.execute(
                 """
                 SELECT id, session_id, role, content, thinking, tool_calls_json,
-                       tool_call_id, tool_name, status, created_at
+                       attachments_json, tool_call_id, tool_name, status, created_at
                 FROM messages
                 WHERE session_id = ?
                 ORDER BY created_at ASC, rowid ASC
@@ -329,6 +338,7 @@ class Database:
         result: list[MessageResponse] = []
         for r in rows:
             raw_calls = json.loads(r["tool_calls_json"] or "[]")
+            raw_attachments = json.loads(r["attachments_json"] or "[]")
             result.append(
                 MessageResponse(
                     id=r["id"],
@@ -337,6 +347,7 @@ class Database:
                     content=r["content"],
                     thinking=r["thinking"],
                     tool_calls=[ToolCallData(**tc) for tc in raw_calls],
+                    attachments=[AttachmentData(**a) for a in raw_attachments],
                     tool_call_id=r["tool_call_id"],
                     tool_name=r["tool_name"],
                     status=r["status"],
@@ -352,6 +363,7 @@ class Database:
         content: str = "",
         thinking: str = "",
         tool_calls: list[dict[str, Any]] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
         tool_call_id: str | None = None,
         tool_name: str | None = None,
         status: str = "done",
@@ -359,13 +371,14 @@ class Database:
         msg_id = str(uuid.uuid4())
         now = _utc_now()
         tc_list = tool_calls or []
+        att_list = attachments or []
         with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO messages (
                     id, session_id, role, content, thinking, tool_calls_json,
-                    tool_call_id, tool_name, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    attachments_json, tool_call_id, tool_name, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     msg_id,
@@ -374,6 +387,7 @@ class Database:
                     content,
                     thinking,
                     json.dumps(tc_list, ensure_ascii=False),
+                    json.dumps(att_list, ensure_ascii=False),
                     tool_call_id,
                     tool_name,
                     status,
@@ -388,6 +402,7 @@ class Database:
             content=content,
             thinking=thinking,
             tool_calls=[ToolCallData(**tc) for tc in tc_list],
+            attachments=[AttachmentData(**a) for a in att_list],
             tool_call_id=tool_call_id,
             tool_name=tool_name,
             status=status,

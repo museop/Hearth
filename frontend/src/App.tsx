@@ -2,7 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import { Bot, Brain, Download, Loader2, Minimize2, RefreshCw, Send, ShieldCheck, Square, Sparkles } from 'lucide-react'
+import {
+  Bot,
+  Brain,
+  Download,
+  FileText,
+  Loader2,
+  Minimize2,
+  Paperclip,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  Square,
+  Sparkles,
+  X,
+} from 'lucide-react'
 import { api, streamChatTurn, streamRegenerateTurn } from './api/client'
 import { McpModal } from './components/McpModal'
 import { MessageBubble } from './components/MessageBubble'
@@ -10,6 +24,7 @@ import { SettingsModal } from './components/SettingsModal'
 import { Sidebar } from './components/Sidebar'
 import { ThinkingBlock } from './components/ThinkingBlock'
 import type {
+  AttachmentData,
   McpServer,
   Message,
   PendingApproval,
@@ -47,6 +62,8 @@ export function App() {
   const [mcpServers, setMcpServers] = useState<McpServer[]>([])
 
   const [input, setInput] = useState('')
+  const [attachments, setAttachments] = useState<AttachmentData[]>([])
+  const [isDragging, setIsDragging] = useState(false)
   const [enableThinking, setEnableThinking] = useState<boolean>(() => {
     try {
       return localStorage.getItem('hearth_enable_thinking') !== 'false'
@@ -67,6 +84,47 @@ export function App() {
 
   const bottomRef = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const readFilesAsAttachments = async (files: FileList | File[]) => {
+    const list = Array.from(files)
+    const next: AttachmentData[] = []
+    for (const file of list) {
+      if (file.type.startsWith('image/')) {
+        if (file.size > 8 * 1024 * 1024) {
+          setStreamError(`이미지 '${file.name}' 크기가 8MB를 초과합니다.`)
+          continue
+        }
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(String(reader.result ?? ''))
+          reader.onerror = () => reject(new Error('이미지 읽기 실패'))
+          reader.readAsDataURL(file)
+        })
+        next.push({
+          kind: 'image',
+          name: file.name || 'image.png',
+          mime_type: file.type,
+          content: dataUrl,
+        })
+      } else {
+        if (file.size > 150 * 1024) {
+          setStreamError(`텍스트 파일 '${file.name}' 크기가 150KB를 초과합니다.`)
+          continue
+        }
+        const text = await file.text()
+        next.push({
+          kind: 'text',
+          name: file.name,
+          mime_type: file.type || 'text/plain',
+          content: text,
+        })
+      }
+    }
+    if (next.length > 0) {
+      setAttachments((prev) => [...prev, ...next])
+    }
+  }
 
   const refreshMetadata = useCallback(async () => {
     const [cfg, profileList, presetList, toolList, mcpList] = await Promise.all([
@@ -338,7 +396,8 @@ export function App() {
 
   const handleSend = async (promptOverride?: string) => {
     const text = (promptOverride ?? input).trim()
-    if (!text || isStreaming) return
+    const currentAttachments = promptOverride ? [] : attachments
+    if ((!text && currentAttachments.length === 0) || isStreaming) return
 
     let sessionId = activeSessionId
     if (!sessionId) {
@@ -348,9 +407,12 @@ export function App() {
       sessionId = created.id
     }
 
-    if (!promptOverride) setInput('')
+    if (!promptOverride) {
+      setInput('')
+      setAttachments([])
+    }
     await runStream(sessionId, (onEvent, signal) =>
-      streamChatTurn(sessionId, text, onEvent, signal, enableThinking),
+      streamChatTurn(sessionId, text, onEvent, signal, enableThinking, currentAttachments),
     )
   }
 
@@ -474,7 +536,30 @@ export function App() {
         onOpenMcp={() => setMcpOpen(true)}
       />
 
-      <main className="flex-1 flex flex-col min-w-0">
+      <main
+        className="flex-1 flex flex-col min-w-0 relative"
+        onDragOver={(e) => {
+          e.preventDefault()
+          if (!isDragging) setIsDragging(true)
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget === e.target) setIsDragging(false)
+        }}
+        onDrop={async (e) => {
+          e.preventDefault()
+          setIsDragging(false)
+          if (e.dataTransfer.files?.length) {
+            await readFilesAsAttachments(e.dataTransfer.files)
+          }
+        }}
+      >
+        {isDragging && (
+          <div className="absolute inset-0 z-40 bg-violet-950/70 backdrop-blur-xs border-2 border-dashed border-violet-400 flex items-center justify-center pointer-events-none">
+            <div className="text-sm font-medium text-violet-200">
+              파일 또는 이미지를 여기에 놓아 첨부하세요
+            </div>
+          </div>
+        )}
         {/* Top bar */}
         <header className="h-13 px-5 border-b border-zinc-800/80 flex items-center justify-between bg-zinc-950/80 backdrop-blur-xs shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -721,11 +806,67 @@ export function App() {
                 ))}
               </div>
             )}
+            {attachments.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {attachments.map((att, idx) => (
+                  <div
+                    key={idx}
+                    className="relative inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-200"
+                  >
+                    {att.kind === 'image' ? (
+                      <img
+                        src={att.content}
+                        alt={att.name}
+                        className="w-8 h-8 rounded object-cover"
+                      />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5 text-sky-400" />
+                    )}
+                    <span className="max-w-[140px] truncate font-mono text-[11px]">{att.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                      className="p-0.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="flex items-end gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 px-3.5 py-2.5 focus-within:border-violet-500/70 transition-colors">
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={async (e) => {
+                  if (e.target.files?.length) {
+                    await readFilesAsAttachments(e.target.files)
+                    e.target.value = ''
+                  }
+                }}
+              />
+              <button
+                type="button"
+                disabled={isStreaming}
+                onClick={() => fileInputRef.current?.click()}
+                title="파일 또는 이미지 첨부"
+                className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 disabled:opacity-40 cursor-pointer shrink-0"
+              >
+                <Paperclip className="w-4 h-4" />
+              </button>
               <textarea
                 rows={1}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
+                onPaste={async (e) => {
+                  const files = Array.from(e.clipboardData.files || [])
+                  if (files.length > 0) {
+                    e.preventDefault()
+                    await readFilesAsAttachments(files)
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (matchingPresets.length > 0 && e.key === 'Tab') {
                     e.preventDefault()
@@ -741,7 +882,7 @@ export function App() {
                     handleSend()
                   }
                 }}
-                placeholder="메시지를 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"
+                placeholder="메시지를 입력하세요... (파일 드래그·이미지 붙여넣기·/명령어 지원)"
                 disabled={isStreaming}
                 className="flex-1 bg-transparent resize-none text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none max-h-40 py-1"
               />
@@ -781,7 +922,7 @@ export function App() {
               ) : (
                 <button
                   type="button"
-                  disabled={!input.trim()}
+                  disabled={!input.trim() && attachments.length === 0}
                   onClick={() => handleSend()}
                   className="p-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white transition-colors cursor-pointer shrink-0"
                   title="전송"
