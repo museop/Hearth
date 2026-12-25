@@ -4,6 +4,7 @@ import type {
   McpTransport,
   Message,
   PendingApproval,
+  PromptPreset,
   ProviderProfile,
   Session,
   Settings,
@@ -125,6 +126,14 @@ export const api = {
     return jsonRequest<{ models: string[] }>(`/api/models${qs ? `?${qs}` : ''}`)
   },
   listTools: () => jsonRequest<ToolInfo[]>('/api/tools'),
+  listPresets: () => jsonRequest<PromptPreset[]>('/api/presets'),
+  createPreset: (payload: { command: string; title: string; content: string }) =>
+    jsonRequest<PromptPreset>('/api/presets', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deletePreset: (id: string) =>
+    jsonRequest<void>(`/api/presets/${id}`, { method: 'DELETE' }),
 
   // MCP
   listMcpServers: () => jsonRequest<McpServer[]>('/api/mcp/servers'),

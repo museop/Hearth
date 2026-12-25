@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Check, Loader2, Plus, RefreshCw, Save, Trash2, Wrench, X } from 'lucide-react'
 import { api } from '../api/client'
-import type { ApprovalMode, ProviderProfile, Settings, ToolInfo } from '../types'
+import type { ApprovalMode, PromptPreset, ProviderProfile, Settings, ToolInfo } from '../types'
 
 interface SettingsModalProps {
   open: boolean
   settings: Settings
   profiles: ProviderProfile[]
+  presets: PromptPreset[]
   tools: ToolInfo[]
   onClose: () => void
   onSaved: (updated: Settings) => void
@@ -17,6 +18,7 @@ export function SettingsModal({
   open,
   settings,
   profiles,
+  presets,
   tools,
   onClose,
   onSaved,
@@ -30,6 +32,10 @@ export function SettingsModal({
 
   const [newProfileName, setNewProfileName] = useState('')
   const [profileBusy, setProfileBusy] = useState(false)
+
+  const [presetCmd, setPresetCmd] = useState('')
+  const [presetTitle, setPresetTitle] = useState('')
+  const [presetContent, setPresetContent] = useState('')
 
   useEffect(() => {
     if (open) {
@@ -387,6 +393,82 @@ export function SettingsModal({
               value={form.system_prompt}
               onChange={(e) => setForm({ ...form, system_prompt: e.target.value })}
               className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-100 text-xs leading-relaxed focus:outline-none focus:border-violet-500"
+            />
+          </div>
+
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-2.5">
+            <div className="text-xs font-medium text-zinc-300">
+              슬래시 프롬프트 프리셋 ({presets.length}) — 채팅창에서 `/` 입력으로 호출
+            </div>
+            {presets.length > 0 && (
+              <div className="space-y-1.5">
+                {presets.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-start justify-between gap-2 rounded bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-mono text-violet-300">/{p.command}</span>
+                      <span className="ml-2 text-zinc-200 font-medium">{p.title}</span>
+                      <div className="text-[11px] text-zinc-500 truncate max-w-md">{p.content}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.deletePreset(p.id)
+                        await onProfilesChanged()
+                      }}
+                      className="p-1 rounded hover:bg-rose-900/50 text-zinc-500 hover:text-rose-300 cursor-pointer shrink-0"
+                      title="프리셋 삭제"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-1">
+              <input
+                value={presetCmd}
+                onChange={(e) => setPresetCmd(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))}
+                placeholder="명령어 (예: commit)"
+                className="px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-100 focus:outline-none"
+              />
+              <input
+                value={presetTitle}
+                onChange={(e) => setPresetTitle(e.target.value)}
+                placeholder="표시 이름"
+                className="px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={!presetCmd.trim() || !presetTitle.trim() || !presetContent.trim()}
+                onClick={async () => {
+                  try {
+                    await api.createPreset({
+                      command: presetCmd.trim(),
+                      title: presetTitle.trim(),
+                      content: presetContent,
+                    })
+                    setPresetCmd('')
+                    setPresetTitle('')
+                    setPresetContent('')
+                    await onProfilesChanged()
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : '프리셋 추가 실패')
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-xs text-zinc-200 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> 프리셋 추가
+              </button>
+            </div>
+            <textarea
+              rows={2}
+              value={presetContent}
+              onChange={(e) => setPresetContent(e.target.value)}
+              placeholder="슬래시 명령어 선택 시 삽입할 프롬프트 내용"
+              className="w-full px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-800 text-xs text-zinc-100 focus:outline-none"
             />
           </div>
 
