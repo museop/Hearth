@@ -14,6 +14,9 @@ from app.schemas import (
     McpServerCreate,
     McpServerUpdate,
     MessageResponse,
+    PromptPresetCreate,
+    PromptPresetResponse,
+    PromptPresetUpdate,
     ProviderProfileCreate,
     ProviderProfileResponse,
     ProviderProfileUpdate,
@@ -55,6 +58,7 @@ class Database:
                 CREATE TABLE IF NOT EXISTS sessions (
                     id TEXT PRIMARY KEY,
                     title TEXT NOT NULL,
+                    system_prompt TEXT NOT NULL DEFAULT '',
                     prompt_tokens INTEGER NOT NULL DEFAULT 0,
                     completion_tokens INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL,
@@ -104,6 +108,14 @@ class Database:
                     default_model TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS prompt_presets (
+                    id TEXT PRIMARY KEY,
+                    command TEXT NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             for key, value in DEFAULT_SETTINGS.items():
@@ -112,15 +124,32 @@ class Database:
                     (key, json.dumps(value)),
                 )
 
-            # Lightweight migration for existing databases lacking token columns
+            # Lightweight migration for existing databases
             session_cols = {
                 row["name"]
                 for row in conn.execute("PRAGMA table_info(sessions)").fetchall()
             }
+            if "system_prompt" not in session_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN system_prompt TEXT NOT NULL DEFAULT ''")
             if "prompt_tokens" not in session_cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN prompt_tokens INTEGER NOT NULL DEFAULT 0")
             if "completion_tokens" not in session_cols:
                 conn.execute("ALTER TABLE sessions ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0")
+
+            # Seed default prompt presets if empty
+            preset_count = conn.execute("SELECT COUNT(*) FROM prompt_presets").fetchone()[0]
+            if preset_count == 0:
+                now_p = _utc_now()
+                defaults = [
+                    ("review", "코드 리뷰", "지정한 파일이나 변경 사항에서 버그, 엣지 케이스, 보안·성능 이슈를 우선순위별로 리뷰해줘.\n\n"),
+                    ("summarize", "문서 요약", "핵심 내용, 주요 결정 사항, 후속 액션 아이템을 간결한 불릿으로 요약해줘.\n\n"),
+                    ("translate", "자연스러운 번역", "문맥과 기술 용어를 살려 자연스럽게 한국어/영어로 번역해줘.\n\n"),
+                ]
+                for cmd, title, content in defaults:
+                    conn.execute(
+                        "INSERT INTO prompt_presets (id, command, title, content, created_at) VALUES (?, ?, ?, ?, ?)",
+                        (str(uuid.uuid4()), cmd, title, content, now_p),
+                    )
 
             # Seed an initial profile from existing settings if none exist yet
             count = conn.execute("SELECT COUNT(*) FROM provider_profiles").fetchone()[0]
@@ -189,7 +218,7 @@ class Database:
                 like = f"%{escaped}%"
                 rows = conn.execute(
                     """
-                    SELECT s.id, s.title, s.prompt_tokens, s.completion_tokens, s.created_at, s.updated_at
+                    SELECT s.id, s.title, s.system_prompt, s.prompt_tokens, s.completion_tokens, s.created_at, s.updated_at
                     FROM sessions s
                     WHERE s.title LIKE ? ESCAPE '\\'
                        OR EXISTS (
@@ -203,7 +232,7 @@ class Database:
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT id, title, prompt_tokens, completion_tokens, created_at, updated_at "
+                    "SELECT id, title, system_prompt, prompt_tokens, completion_tokens, created_at, updated_at "
                     "FROM sessions ORDER BY updated_at DESC"
                 ).fetchall()
         return [SessionResponse(**dict(r)) for r in rows]
@@ -211,7 +240,7 @@ class Database:
     def get_session(self, session_id: str) -> SessionResponse | None:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT id, title, prompt_tokens, completion_tokens, created_at, updated_at "
+                "SELECT id, title, system_prompt, prompt_tokens, completion_tokens, created_at, updated_at "
                 "FROM sessions WHERE id = ?",
                 (session_id,),
             ).fetchone()
@@ -222,30 +251,39 @@ class Database:
         session_id = str(uuid.uuid4())
         with self._connect() as conn:
             conn.execute(
-                "INSERT INTO sessions (id, title, prompt_tokens, completion_tokens, created_at, updated_at) "
-                "VALUES (?, ?, 0, 0, ?, ?)",
+                "INSERT INTO sessions (id, title, system_prompt, prompt_tokens, completion_tokens, created_at, updated_at) "
+                "VALUES (?, ?, '', 0, 0, ?, ?)",
                 (session_id, title, now, now),
             )
         return SessionResponse(
             id=session_id,
             title=title,
+            system_prompt="",
             prompt_tokens=0,
             completion_tokens=0,
             created_at=now,
             updated_at=now,
         )
 
-    def update_session(self, session_id: str, title: str) -> SessionResponse | None:
+    def update_session(
+        self,
+        session_id: str,
+        title: str | None = None,
+        system_prompt: str | None = None,
+    ) -> SessionResponse | None:
+        existing = self.get_session(session_id)
+        if existing is None:
+            return None
+        new_title = title if title is not None else existing.title
+        new_sp = system_prompt if system_prompt is not None else existing.system_prompt
         now = _utc_now()
         with self._connect() as conn:
-            cur = conn.execute(
-                "UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?",
-                (title, now, session_id),
+            conn.execute(
+                "UPDATE sessions SET title = ?, system_prompt = ?, updated_at = ? WHERE id = ?",
+                (new_title, new_sp, now, session_id),
             )
-            if cur.rowcount == 0:
-                return None
             row = conn.execute(
-                "SELECT id, title, prompt_tokens, completion_tokens, created_at, updated_at "
+                "SELECT id, title, system_prompt, prompt_tokens, completion_tokens, created_at, updated_at "
                 "FROM sessions WHERE id = ?",
                 (session_id,),
             ).fetchone()
@@ -608,6 +646,58 @@ class Database:
                 active_profile_id=profile.id,
             )
         )
+
+    # ---- Prompt Presets ----
+    def list_presets(self) -> list[PromptPresetResponse]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, command, title, content, created_at FROM prompt_presets ORDER BY command ASC"
+            ).fetchall()
+        return [PromptPresetResponse(**dict(r)) for r in rows]
+
+    def create_preset(self, payload: PromptPresetCreate) -> PromptPresetResponse:
+        preset_id = str(uuid.uuid4())
+        now = _utc_now()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO prompt_presets (id, command, title, content, created_at) VALUES (?, ?, ?, ?, ?)",
+                (preset_id, payload.command.strip(), payload.title.strip(), payload.content, now),
+            )
+            row = conn.execute(
+                "SELECT id, command, title, content, created_at FROM prompt_presets WHERE id = ?",
+                (preset_id,),
+            ).fetchone()
+        return PromptPresetResponse(**dict(row))
+
+    def update_preset(
+        self,
+        preset_id: str,
+        payload: PromptPresetUpdate,
+    ) -> PromptPresetResponse | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, command, title, content, created_at FROM prompt_presets WHERE id = ?",
+                (preset_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            command = payload.command.strip() if payload.command is not None else row["command"]
+            title = payload.title.strip() if payload.title is not None else row["title"]
+            content = payload.content if payload.content is not None else row["content"]
+            conn.execute(
+                "UPDATE prompt_presets SET command = ?, title = ?, content = ? WHERE id = ?",
+                (command, title, content, preset_id),
+            )
+            updated = conn.execute(
+                "SELECT id, command, title, content, created_at FROM prompt_presets WHERE id = ?",
+                (preset_id,),
+            ).fetchone()
+        return PromptPresetResponse(**dict(updated))
+
+    def delete_preset(self, preset_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM prompt_presets WHERE id = ?", (preset_id,))
+        return cur.rowcount > 0
 
     @staticmethod
     def _row_to_mcp(row: sqlite3.Row) -> dict[str, Any]:

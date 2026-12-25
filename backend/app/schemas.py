@@ -66,16 +66,38 @@ class SessionCreate(BaseModel):
 
 
 class SessionUpdate(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    system_prompt: str | None = None
 
 
 class SessionResponse(BaseModel):
     id: str
     title: str
+    system_prompt: str = ""
     prompt_tokens: int = 0
     completion_tokens: int = 0
     created_at: str
     updated_at: str
+
+
+class PromptPresetCreate(BaseModel):
+    command: str = Field(min_length=1, max_length=40, pattern=r"^[a-zA-Z0-9_-]+$")
+    title: str = Field(min_length=1, max_length=80)
+    content: str = Field(min_length=1)
+
+
+class PromptPresetUpdate(BaseModel):
+    command: str | None = Field(default=None, min_length=1, max_length=40, pattern=r"^[a-zA-Z0-9_-]+$")
+    title: str | None = Field(default=None, min_length=1, max_length=80)
+    content: str | None = Field(default=None, min_length=1)
+
+
+class PromptPresetResponse(BaseModel):
+    id: str
+    command: str
+    title: str
+    content: str
+    created_at: str
 
 
 class CompactRequest(BaseModel):

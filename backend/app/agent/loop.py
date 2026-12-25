@@ -32,8 +32,10 @@ def _format_openai_messages(
     history: list[MessageResponse],
     settings: Settings,
     enable_thinking: bool = True,
+    session_system_prompt: str = "",
 ) -> list[dict[str, Any]]:
-    system_text = (settings.system_prompt or "").strip()
+    base_prompt = session_system_prompt.strip() or (settings.system_prompt or "").strip()
+    system_text = base_prompt
     if settings.workspace_dir:
         ws_note = f"\n\nCurrent local workspace directory: {settings.workspace_dir}"
         system_text = (system_text + ws_note).strip()
@@ -195,10 +197,12 @@ class AgentRunner:
                     return
 
                 history = self.db.list_messages(session_id)
+                session_obj = self.db.get_session(session_id)
                 openai_messages = _format_openai_messages(
                     history,
                     settings,
                     enable_thinking=enable_thinking,
+                    session_system_prompt=session_obj.system_prompt if session_obj else "",
                 )
 
                 yield ("assistant_start", {"step": step})

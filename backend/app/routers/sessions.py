@@ -41,7 +41,11 @@ def rename_session(
     payload: SessionUpdate,
     ctx: AppContext = Depends(get_ctx),
 ) -> SessionResponse:
-    updated = ctx.db.update_session(session_id, payload.title)
+    updated = ctx.db.update_session(
+        session_id,
+        title=payload.title,
+        system_prompt=payload.system_prompt,
+    )
     if updated is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return updated

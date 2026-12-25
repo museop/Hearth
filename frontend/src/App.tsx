@@ -13,6 +13,7 @@ import type {
   McpServer,
   Message,
   PendingApproval,
+  PromptPreset,
   ProviderProfile,
   Session,
   Settings,
@@ -39,6 +40,7 @@ export function App() {
   const [messages, setMessages] = useState<Message[]>([])
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS)
   const [profiles, setProfiles] = useState<ProviderProfile[]>([])
+  const [presets, setPresets] = useState<PromptPreset[]>([])
   const [availableModels, setAvailableModels] = useState<string[]>([])
   const [loadingHeaderModels, setLoadingHeaderModels] = useState(false)
   const [tools, setTools] = useState<ToolInfo[]>([])
@@ -67,14 +69,16 @@ export function App() {
   const abortRef = useRef<AbortController | null>(null)
 
   const refreshMetadata = useCallback(async () => {
-    const [cfg, profileList, toolList, mcpList] = await Promise.all([
+    const [cfg, profileList, presetList, toolList, mcpList] = await Promise.all([
       api.getSettings(),
       api.listProfiles(),
+      api.listPresets(),
       api.listTools(),
       api.listMcpServers(),
     ])
     setSettings(cfg)
     setProfiles(profileList)
+    setPresets(presetList)
     setTools(toolList)
     setMcpServers(mcpList)
   }, [])
@@ -434,6 +438,20 @@ export function App() {
     }
   }
 
+  const slashQuery = useMemo(() => {
+    const m = input.match(/^\/([a-zA-Z0-9_-]*)$/)
+    return m ? m[1].toLowerCase() : null
+  }, [input])
+
+  const matchingPresets = useMemo(() => {
+    if (slashQuery === null) return []
+    return presets.filter(
+      (p) =>
+        p.command.toLowerCase().includes(slashQuery) ||
+        p.title.toLowerCase().includes(slashQuery),
+    )
+  }, [presets, slashQuery])
+
   const activeSession = sessions.find((s) => s.id === activeSessionId)
   const mcpConnectedCount = mcpServers.filter((s) => s.connected).length
 
@@ -683,15 +701,43 @@ export function App() {
 
         {/* Composer */}
         <div className="px-4 sm:px-8 pb-5 pt-2 bg-gradient-to-t from-zinc-950 via-zinc-950 to-transparent shrink-0">
-          <div className="max-w-3xl mx-auto">
+          <div className="max-w-3xl mx-auto relative">
+            {matchingPresets.length > 0 && !isStreaming && (
+              <div className="absolute bottom-full mb-2 left-0 right-0 rounded-xl border border-zinc-800 bg-zinc-900 shadow-xl overflow-hidden z-20">
+                <div className="px-3 py-1.5 text-[11px] text-zinc-500 border-b border-zinc-800">
+                  프롬프트 프리셋 (클릭 또는 Tab으로 적용)
+                </div>
+                {matchingPresets.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setInput(preset.content)}
+                    className="w-full text-left px-3 py-2 hover:bg-zinc-800 flex items-baseline gap-2 text-xs transition-colors cursor-pointer"
+                  >
+                    <span className="font-mono text-violet-300 shrink-0">/{preset.command}</span>
+                    <span className="text-zinc-200 font-medium shrink-0">{preset.title}</span>
+                    <span className="text-zinc-500 truncate">{preset.content}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex items-end gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/90 px-3.5 py-2.5 focus-within:border-violet-500/70 transition-colors">
               <textarea
                 rows={1}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
+                  if (matchingPresets.length > 0 && e.key === 'Tab') {
+                    e.preventDefault()
+                    setInput(matchingPresets[0].content)
+                    return
+                  }
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault()
+                    if (matchingPresets.length > 0 && slashQuery !== null) {
+                      setInput(matchingPresets[0].content)
+                      return
+                    }
                     handleSend()
                   }
                 }}
@@ -752,6 +798,7 @@ export function App() {
         open={settingsOpen}
         settings={settings}
         profiles={profiles}
+        presets={presets}
         tools={tools}
         onClose={() => setSettingsOpen(false)}
         onSaved={(updated) => {

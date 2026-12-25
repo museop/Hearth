@@ -26,10 +26,19 @@ export interface ProviderProfile {
 export interface Session {
   id: string
   title: string
+  system_prompt?: string
   prompt_tokens: number
   completion_tokens: number
   created_at: string
   updated_at: string
+}
+
+export interface PromptPreset {
+  id: string
+  command: string
+  title: string
+  content: string
+  created_at: string
 }
 
 export interface CompactResult {
