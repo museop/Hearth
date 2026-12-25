@@ -122,6 +122,7 @@ class OpenAICompatClient:
         model: str,
         tools: list[dict[str, Any]] | None = None,
         temperature: float = 0.7,
+        enable_thinking: bool = True,
     ) -> AsyncIterator[LLMStreamEvent]:
         kwargs: dict[str, Any] = {
             "model": model,
@@ -132,11 +133,14 @@ class OpenAICompatClient:
         }
         if tools:
             kwargs["tools"] = tools
+        if not enable_thinking:
+            kwargs["extra_body"] = {"think": False}
 
         try:
             stream = await self._client.chat.completions.create(**kwargs)
         except Exception:
             kwargs.pop("stream_options", None)
+            kwargs.pop("extra_body", None)
             stream = await self._client.chat.completions.create(**kwargs)
 
         parser = ThinkStreamParser()

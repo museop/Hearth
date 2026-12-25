@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from typing import Any, AsyncIterator, Callable
 
@@ -30,11 +31,14 @@ def estimate_tokens(messages: list[dict[str, Any]]) -> int:
 def _format_openai_messages(
     history: list[MessageResponse],
     settings: Settings,
+    enable_thinking: bool = True,
 ) -> list[dict[str, Any]]:
     system_text = (settings.system_prompt or "").strip()
     if settings.workspace_dir:
         ws_note = f"\n\nCurrent local workspace directory: {settings.workspace_dir}"
         system_text = (system_text + ws_note).strip()
+    if not enable_thinking and "qwen3" in (settings.model or "").lower():
+        system_text = (system_text + "\n/no_think").strip()
 
     msgs: list[dict[str, Any]] = []
     if system_text:
@@ -118,6 +122,7 @@ class AgentRunner:
         self,
         session_id: str,
         user_content: str,
+        enable_thinking: bool = True,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         lock = self._get_lock(session_id)
         if lock.locked():
@@ -143,12 +148,13 @@ class AgentRunner:
                 if updated:
                     yield ("session_updated", {"session": updated.model_dump()})
 
-            async for event in self._run_assistant_loop(session_id):
+            async for event in self._run_assistant_loop(session_id, enable_thinking=enable_thinking):
                 yield event
 
     async def regenerate_turn(
         self,
         session_id: str,
+        enable_thinking: bool = True,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         lock = self._get_lock(session_id)
         if lock.locked():
@@ -167,12 +173,13 @@ class AgentRunner:
                 return
 
             self.db.delete_messages_from(session_id, last_user.id, inclusive=False)
-            async for event in self._run_assistant_loop(session_id):
+            async for event in self._run_assistant_loop(session_id, enable_thinking=enable_thinking):
                 yield event
 
     async def _run_assistant_loop(
         self,
         session_id: str,
+        enable_thinking: bool = True,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         cancel_event = asyncio.Event()
         self._cancel_events[session_id] = cancel_event
@@ -188,7 +195,11 @@ class AgentRunner:
                     return
 
                 history = self.db.list_messages(session_id)
-                openai_messages = _format_openai_messages(history, settings)
+                openai_messages = _format_openai_messages(
+                    history,
+                    settings,
+                    enable_thinking=enable_thinking,
+                )
 
                 yield ("assistant_start", {"step": step})
 
@@ -197,12 +208,16 @@ class AgentRunner:
                 tool_calls_out: list[dict[str, Any]] = []
                 step_usage: dict[str, int] | None = None
 
-                async for ev in client.stream_chat(
-                    messages=openai_messages,
-                    model=settings.model,
-                    tools=openai_tools if openai_tools else None,
-                    temperature=settings.temperature,
-                ):
+                stream_kwargs: dict[str, Any] = {
+                    "messages": openai_messages,
+                    "model": settings.model,
+                    "tools": openai_tools if openai_tools else None,
+                    "temperature": settings.temperature,
+                }
+                if "enable_thinking" in inspect.signature(client.stream_chat).parameters:
+                    stream_kwargs["enable_thinking"] = enable_thinking
+
+                async for ev in client.stream_chat(**stream_kwargs):
                     if cancel_event.is_set():
                         break
                     if ev.kind == "thinking":

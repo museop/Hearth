@@ -210,11 +210,12 @@ export async function streamChatTurn(
   content: string,
   onEvent: (event: string, data: Record<string, unknown>) => void,
   signal?: AbortSignal,
+  enableThinking = true,
 ): Promise<void> {
   const res = await fetch(`/api/sessions/${sessionId}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, enable_thinking: enableThinking }),
     signal,
   })
   await consumeSseResponse(res, onEvent)
@@ -224,9 +225,12 @@ export async function streamRegenerateTurn(
   sessionId: string,
   onEvent: (event: string, data: Record<string, unknown>) => void,
   signal?: AbortSignal,
+  enableThinking = true,
 ): Promise<void> {
   const res = await fetch(`/api/sessions/${sessionId}/regenerate`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enable_thinking: enableThinking }),
     signal,
   })
   await consumeSseResponse(res, onEvent)

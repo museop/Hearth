@@ -6,7 +6,7 @@ from typing import AsyncIterator
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
-from app.schemas import ApprovalDecision, ChatRequest
+from app.schemas import ApprovalDecision, ChatRequest, RegenerateRequest
 from app.state import AppContext, get_ctx
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -28,7 +28,11 @@ async def stream_chat(
         raise HTTPException(status_code=409, detail="Session already has an active generation running")
 
     async def event_generator() -> AsyncIterator[str]:
-        async for event_name, data in ctx.agent.run_turn(session_id, payload.content):
+        async for event_name, data in ctx.agent.run_turn(
+            session_id,
+            payload.content,
+            enable_thinking=payload.enable_thinking,
+        ):
             yield _sse_frame(event_name, data)
 
     return StreamingResponse(
@@ -45,6 +49,7 @@ async def stream_chat(
 @router.post("/sessions/{session_id}/regenerate")
 async def regenerate_chat(
     session_id: str,
+    payload: RegenerateRequest | None = None,
     ctx: AppContext = Depends(get_ctx),
 ) -> StreamingResponse:
     if ctx.db.get_session(session_id) is None:
@@ -52,8 +57,13 @@ async def regenerate_chat(
     if ctx.agent.is_running(session_id):
         raise HTTPException(status_code=409, detail="Session already has an active generation running")
 
+    enable_thinking = payload.enable_thinking if payload else True
+
     async def event_generator() -> AsyncIterator[str]:
-        async for event_name, data in ctx.agent.regenerate_turn(session_id):
+        async for event_name, data in ctx.agent.regenerate_turn(
+            session_id,
+            enable_thinking=enable_thinking,
+        ):
             yield _sse_frame(event_name, data)
 
     return StreamingResponse(
