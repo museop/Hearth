@@ -33,7 +33,12 @@ async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   // Sessions
-  listSessions: () => jsonRequest<Session[]>('/api/sessions'),
+  listSessions: (q?: string) => {
+    const qs = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''
+    return jsonRequest<Session[]>(`/api/sessions${qs}`)
+  },
+  exportSessionUrl: (sessionId: string, format: 'markdown' | 'json') =>
+    `/api/sessions/${sessionId}/export?format=${format}`,
   createSession: (title = '새 대화') =>
     jsonRequest<Session>('/api/sessions', {
       method: 'POST',

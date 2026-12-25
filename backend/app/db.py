@@ -181,12 +181,31 @@ class Database:
         return self.get_settings()
 
     # ---- Sessions ----
-    def list_sessions(self) -> list[SessionResponse]:
+    def list_sessions(self, query: str | None = None) -> list[SessionResponse]:
+        q = (query or "").strip()
         with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT id, title, prompt_tokens, completion_tokens, created_at, updated_at "
-                "FROM sessions ORDER BY updated_at DESC"
-            ).fetchall()
+            if q:
+                escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                like = f"%{escaped}%"
+                rows = conn.execute(
+                    """
+                    SELECT s.id, s.title, s.prompt_tokens, s.completion_tokens, s.created_at, s.updated_at
+                    FROM sessions s
+                    WHERE s.title LIKE ? ESCAPE '\\'
+                       OR EXISTS (
+                           SELECT 1 FROM messages m
+                           WHERE m.session_id = s.id
+                             AND m.content LIKE ? ESCAPE '\\'
+                       )
+                    ORDER BY s.updated_at DESC
+                    """,
+                    (like, like),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT id, title, prompt_tokens, completion_tokens, created_at, updated_at "
+                    "FROM sessions ORDER BY updated_at DESC"
+                ).fetchall()
         return [SessionResponse(**dict(r)) for r in rows]
 
     def get_session(self, session_id: str) -> SessionResponse | None:
