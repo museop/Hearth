@@ -6,6 +6,7 @@ import {
   Pencil,
   Plug,
   Plus,
+  Search,
   Settings as SettingsIcon,
   Trash2,
   X,
@@ -15,8 +16,10 @@ import type { Session } from '../types'
 interface SidebarProps {
   sessions: Session[]
   activeSessionId: string | null
+  searchQuery: string
   currentModel: string
   mcpConnectedCount: number
+  onSearchChange: (q: string) => void
   onSelectSession: (id: string) => void
   onNewSession: () => void
   onRenameSession: (id: string, title: string) => void
@@ -28,8 +31,10 @@ interface SidebarProps {
 export function Sidebar({
   sessions,
   activeSessionId,
+  searchQuery,
   currentModel,
   mcpConnectedCount,
+  onSearchChange,
   onSelectSession,
   onNewSession,
   onRenameSession,
@@ -74,6 +79,29 @@ export function Sidebar({
         >
           <Plus className="w-4 h-4" />
         </button>
+      </div>
+
+      <div className="px-2.5 pt-2">
+        <div className="relative flex items-center">
+          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="대화 검색..."
+            className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-violet-500"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => onSearchChange('')}
+              className="absolute right-2 text-zinc-500 hover:text-zinc-300 cursor-pointer"
+              title="검색 초기화"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-2 space-y-0.5">

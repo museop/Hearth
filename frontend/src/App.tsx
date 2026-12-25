@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import { Bot, Brain, Loader2, Minimize2, RefreshCw, Send, ShieldCheck, Square, Sparkles } from 'lucide-react'
+import { Bot, Brain, Download, Loader2, Minimize2, RefreshCw, Send, ShieldCheck, Square, Sparkles } from 'lucide-react'
 import { api, streamChatTurn, streamRegenerateTurn } from './api/client'
 import { McpModal } from './components/McpModal'
 import { MessageBubble } from './components/MessageBubble'
@@ -34,6 +34,7 @@ const INITIAL_SETTINGS: Settings = {
 
 export function App() {
   const [sessions, setSessions] = useState<Session[]>([])
+  const [searchQuery, setSearchQuery] = useState('')
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS)
@@ -125,6 +126,16 @@ export function App() {
       }
     })()
   }, [refreshMetadata])
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      api
+        .listSessions(searchQuery)
+        .then(setSessions)
+        .catch(() => {})
+    }, 200)
+    return () => clearTimeout(timer)
+  }, [searchQuery])
 
   useEffect(() => {
     if (!activeSessionId) {
@@ -431,8 +442,10 @@ export function App() {
       <Sidebar
         sessions={sessions}
         activeSessionId={activeSessionId}
+        searchQuery={searchQuery}
         currentModel={settings.model}
         mcpConnectedCount={mcpConnectedCount}
+        onSearchChange={setSearchQuery}
         onSelectSession={(id) => {
           if (!isStreaming) setActiveSessionId(id)
         }}
@@ -446,10 +459,30 @@ export function App() {
       <main className="flex-1 flex flex-col min-w-0">
         {/* Top bar */}
         <header className="h-13 px-5 border-b border-zinc-800/80 flex items-center justify-between bg-zinc-950/80 backdrop-blur-xs shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <h1 className="text-sm font-medium text-zinc-200 truncate">
               {activeSession?.title ?? '새 대화'}
             </h1>
+            {activeSession && messages.length > 0 && (
+              <div className="hidden sm:inline-flex items-center gap-1">
+                <a
+                  href={api.exportSessionUrl(activeSession.id, 'markdown')}
+                  download
+                  title="Markdown으로 내보내기"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-400 hover:text-zinc-200"
+                >
+                  <Download className="w-3 h-3" /> MD
+                </a>
+                <a
+                  href={api.exportSessionUrl(activeSession.id, 'json')}
+                  download
+                  title="JSON으로 내보내기"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-400 hover:text-zinc-200"
+                >
+                  JSON
+                </a>
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-2 text-xs text-zinc-400">
             {activeSession && (activeSession.prompt_tokens > 0 || messages.length >= 4) && (

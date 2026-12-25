@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+import json
+import re
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 
 from app.schemas import (
     CompactRequest,
@@ -18,8 +23,11 @@ router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
 
 @router.get("", response_model=list[SessionResponse])
-def list_sessions(ctx: AppContext = Depends(get_ctx)) -> list[SessionResponse]:
-    return ctx.db.list_sessions()
+def list_sessions(
+    q: str | None = Query(default=None),
+    ctx: AppContext = Depends(get_ctx),
+) -> list[SessionResponse]:
+    return ctx.db.list_sessions(query=q)
 
 
 @router.post("", response_model=SessionResponse, status_code=201)
@@ -83,6 +91,59 @@ def truncate_messages(
     if deleted < 0:
         raise HTTPException(status_code=404, detail="Message not found in session")
     return ctx.db.list_messages(session_id)
+
+
+@router.get("/{session_id}/export")
+def export_session(
+    session_id: str,
+    format: Literal["markdown", "json"] = Query(default="markdown"),
+    ctx: AppContext = Depends(get_ctx),
+) -> Response:
+    session = ctx.db.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    messages = ctx.db.list_messages(session_id)
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", session.title).strip("-") or session.id[:8]
+
+    if format == "json":
+        payload = {
+            "session": session.model_dump(),
+            "messages": [m.model_dump() for m in messages],
+        }
+        return Response(
+            content=json.dumps(payload, ensure_ascii=False, indent=2),
+            media_type="application/json; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{slug}.json"'},
+        )
+
+    lines: list[str] = [f"# {session.title}", "", f"- Session ID: `{session.id}`", f"- Created: {session.created_at}", ""]
+    for m in messages:
+        if m.role == "user":
+            lines.extend(["## User", "", m.content, ""])
+        elif m.role == "assistant":
+            lines.append("## Assistant")
+            lines.append("")
+            if m.thinking:
+                lines.extend(["<details>", "<summary>Thinking</summary>", "", m.thinking, "", "</details>", ""])
+            if m.content:
+                lines.extend([m.content, ""])
+            for tc in m.tool_calls:
+                args_str = (
+                    json.dumps(tc.arguments, ensure_ascii=False, indent=2)
+                    if isinstance(tc.arguments, dict)
+                    else str(tc.arguments)
+                )
+                lines.extend([f"### Tool Call: `{tc.name}`", "", "```json", args_str, "```", ""])
+        elif m.role == "tool":
+            lines.extend([f"### Tool Result: `{m.tool_name or 'tool'}` ({m.status})", "", "```text", m.content, "```", ""])
+        elif m.role == "system" and m.status == "compacted":
+            lines.extend(["## Earlier Conversation Summary", "", m.content, ""])
+
+    return Response(
+        content="\n".join(lines),
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{slug}.md"'},
+    )
 
 
 @router.post("/{session_id}/compact", response_model=CompactResponse)
