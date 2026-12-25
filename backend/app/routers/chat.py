@@ -40,6 +40,29 @@ async def stream_chat(
     )
 
 
+@router.post("/sessions/{session_id}/regenerate")
+async def regenerate_chat(
+    session_id: str,
+    ctx: AppContext = Depends(get_ctx),
+) -> StreamingResponse:
+    if ctx.db.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    async def event_generator() -> AsyncIterator[str]:
+        async for event_name, data in ctx.agent.regenerate_turn(session_id):
+            yield _sse_frame(event_name, data)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @router.post("/sessions/{session_id}/stop")
 async def stop_chat(session_id: str, ctx: AppContext = Depends(get_ctx)) -> dict[str, bool]:
     stopped = ctx.agent.stop_session(session_id)

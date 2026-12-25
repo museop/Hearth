@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import { Bot, Loader2, Minimize2, RefreshCw, Send, ShieldCheck, Square, Sparkles } from 'lucide-react'
-import { api, streamChatTurn } from './api/client'
+import { api, streamChatTurn, streamRegenerateTurn } from './api/client'
 import { McpModal } from './components/McpModal'
 import { MessageBubble } from './components/MessageBubble'
 import { SettingsModal } from './components/SettingsModal'
@@ -182,20 +182,14 @@ export function App() {
     })
   }
 
-  const handleSend = async (promptOverride?: string) => {
-    const text = (promptOverride ?? input).trim()
-    if (!text || isStreaming) return
-
+  const runStream = async (
+    sessionId: string,
+    starter: (
+      onEvent: (event: string, data: Record<string, unknown>) => void,
+      signal: AbortSignal,
+    ) => Promise<void>,
+  ) => {
     setStreamError(null)
-    let sessionId = activeSessionId
-    if (!sessionId) {
-      const created = await api.createSession('새 대화')
-      setSessions((prev) => [created, ...prev])
-      setActiveSessionId(created.id)
-      sessionId = created.id
-    }
-
-    if (!promptOverride) setInput('')
     setIsStreaming(true)
     setDraft(null)
     setRunningToolIds(new Set())
@@ -205,106 +199,101 @@ export function App() {
     abortRef.current = controller
 
     try {
-      await streamChatTurn(
-        sessionId,
-        text,
-        (event, data) => {
-          switch (event) {
-            case 'user_message': {
-              const msg = data.message as Message
-              setMessages((prev) => [...prev, msg])
-              break
-            }
-            case 'session_updated': {
-              const updated = data.session as Session
-              setSessions((prev) => [updated, ...prev.filter((s) => s.id !== updated.id)])
-              break
-            }
-            case 'assistant_start': {
-              setDraft({ thinking: '', content: '', isThinking: false })
-              break
-            }
-            case 'thinking_delta': {
-              const delta = String(data.delta ?? '')
-              setDraft((prev) => ({
-                thinking: (prev?.thinking ?? '') + delta,
-                content: prev?.content ?? '',
-                isThinking: true,
-              }))
-              break
-            }
-            case 'content_delta': {
-              const delta = String(data.delta ?? '')
-              setDraft((prev) => ({
-                thinking: prev?.thinking ?? '',
-                content: (prev?.content ?? '') + delta,
-                isThinking: false,
-              }))
-              break
-            }
-            case 'assistant_done': {
-              const msg = data.message as Message
-              setDraft(null)
-              setMessages((prev) => [...prev, msg])
-              break
-            }
-            case 'approval_required': {
-              const approval: PendingApproval = {
-                approval_id: String(data.approval_id),
-                tool_call_id: String(data.tool_call_id),
-                tool_name: String(data.tool_name),
-                arguments: (data.arguments as Record<string, unknown>) ?? {},
-                diff_preview: typeof data.diff_preview === 'string' ? data.diff_preview : null,
-              }
-              setPendingApprovals((prev) => [...prev, approval])
-              break
-            }
-            case 'approval_resolved': {
-              const approvalId = String(data.approval_id)
-              setPendingApprovals((prev) => prev.filter((a) => a.approval_id !== approvalId))
-              break
-            }
-            case 'tool_start': {
-              const tcId = String(data.tool_call_id)
-              setRunningToolIds((prev) => new Set(prev).add(tcId))
-              break
-            }
-            case 'tool_result': {
-              const msg = data.message as Message
-              setMessages((prev) => [...prev, msg])
-              if (msg.tool_call_id) {
-                setRunningToolIds((prev) => {
-                  const next = new Set(prev)
-                  next.delete(msg.tool_call_id!)
-                  return next
-                })
-              }
-              break
-            }
-            case 'usage': {
-              const promptT = Number(data.prompt_tokens ?? 0)
-              const compT = Number(data.completion_tokens ?? 0)
-              setSessions((prev) =>
-                prev.map((s) =>
-                  s.id === sessionId
-                    ? { ...s, prompt_tokens: promptT, completion_tokens: compT }
-                    : s,
-                ),
-              )
-              break
-            }
-            case 'error': {
-              setStreamError(String(data.message ?? '알 수 없는 오류가 발생했습니다.'))
-              break
-            }
-            case 'done': {
-              setDraft(null)
-              break
-            }
+      await starter((event, data) => {
+        switch (event) {
+          case 'user_message': {
+            const msg = data.message as Message
+            setMessages((prev) => [...prev, msg])
+            break
           }
-        },
-        controller.signal,
-      )
+          case 'session_updated': {
+            const updated = data.session as Session
+            setSessions((prev) => [updated, ...prev.filter((s) => s.id !== updated.id)])
+            break
+          }
+          case 'assistant_start': {
+            setDraft({ thinking: '', content: '', isThinking: false })
+            break
+          }
+          case 'thinking_delta': {
+            const delta = String(data.delta ?? '')
+            setDraft((prev) => ({
+              thinking: (prev?.thinking ?? '') + delta,
+              content: prev?.content ?? '',
+              isThinking: true,
+            }))
+            break
+          }
+          case 'content_delta': {
+            const delta = String(data.delta ?? '')
+            setDraft((prev) => ({
+              thinking: prev?.thinking ?? '',
+              content: (prev?.content ?? '') + delta,
+              isThinking: false,
+            }))
+            break
+          }
+          case 'assistant_done': {
+            const msg = data.message as Message
+            setDraft(null)
+            setMessages((prev) => [...prev, msg])
+            break
+          }
+          case 'approval_required': {
+            const approval: PendingApproval = {
+              approval_id: String(data.approval_id),
+              tool_call_id: String(data.tool_call_id),
+              tool_name: String(data.tool_name),
+              arguments: (data.arguments as Record<string, unknown>) ?? {},
+              diff_preview: typeof data.diff_preview === 'string' ? data.diff_preview : null,
+            }
+            setPendingApprovals((prev) => [...prev, approval])
+            break
+          }
+          case 'approval_resolved': {
+            const approvalId = String(data.approval_id)
+            setPendingApprovals((prev) => prev.filter((a) => a.approval_id !== approvalId))
+            break
+          }
+          case 'tool_start': {
+            const tcId = String(data.tool_call_id)
+            setRunningToolIds((prev) => new Set(prev).add(tcId))
+            break
+          }
+          case 'tool_result': {
+            const msg = data.message as Message
+            setMessages((prev) => [...prev, msg])
+            if (msg.tool_call_id) {
+              setRunningToolIds((prev) => {
+                const next = new Set(prev)
+                next.delete(msg.tool_call_id!)
+                return next
+              })
+            }
+            break
+          }
+          case 'usage': {
+            const promptT = Number(data.prompt_tokens ?? 0)
+            const compT = Number(data.completion_tokens ?? 0)
+            setSessions((prev) =>
+              prev.map((s) =>
+                s.id === sessionId
+                  ? { ...s, prompt_tokens: promptT, completion_tokens: compT }
+                  : s,
+              ),
+            )
+            break
+          }
+          case 'error': {
+            setStreamError(String(data.message ?? '알 수 없는 오류가 발생했습니다.'))
+            break
+          }
+          case 'done': {
+            setDraft(null)
+            break
+          }
+        }
+      }, controller.signal)
     } catch (e) {
       if ((e as Error).name !== 'AbortError') {
         setStreamError(e instanceof Error ? e.message : '스트리밍 오류')
@@ -315,6 +304,48 @@ export function App() {
       setRunningToolIds(new Set())
       setPendingApprovals([])
       abortRef.current = null
+    }
+  }
+
+  const handleSend = async (promptOverride?: string) => {
+    const text = (promptOverride ?? input).trim()
+    if (!text || isStreaming) return
+
+    let sessionId = activeSessionId
+    if (!sessionId) {
+      const created = await api.createSession('새 대화')
+      setSessions((prev) => [created, ...prev])
+      setActiveSessionId(created.id)
+      sessionId = created.id
+    }
+
+    if (!promptOverride) setInput('')
+    await runStream(sessionId, (onEvent, signal) =>
+      streamChatTurn(sessionId, text, onEvent, signal),
+    )
+  }
+
+  const handleRegenerate = async () => {
+    if (!activeSessionId || isStreaming) return
+    const lastUserIdx = [...messages].reverse().findIndex((m) => m.role === 'user')
+    if (lastUserIdx === -1) return
+    const keepCount = messages.length - lastUserIdx
+    setMessages((prev) => prev.slice(0, keepCount))
+    await runStream(activeSessionId, (onEvent, signal) =>
+      streamRegenerateTurn(activeSessionId, onEvent, signal),
+    )
+  }
+
+  const handleEditResend = async (messageId: string, newContent: string) => {
+    if (!activeSessionId || isStreaming) return
+    try {
+      const remaining = await api.truncateMessages(activeSessionId, messageId, true)
+      setMessages(remaining)
+      await runStream(activeSessionId, (onEvent, signal) =>
+        streamChatTurn(activeSessionId, newContent, onEvent, signal),
+      )
+    } catch (e) {
+      setStreamError(e instanceof Error ? e.message : '수정 재전송 실패')
     }
   }
 
@@ -500,17 +531,26 @@ export function App() {
               </div>
             )}
 
-            {messages.map((msg) => (
-              <MessageBubble
-                key={msg.id}
-                message={msg}
-                toolResultsById={toolResultsById}
-                runningToolIds={runningToolIds}
-                pendingApprovalsByToolId={pendingApprovalsByToolId}
-                onApprove={handleApprove}
-                onReject={handleReject}
-              />
-            ))}
+            {(() => {
+              const lastAssistantId = [...messages]
+                .reverse()
+                .find((m) => m.role === 'assistant')?.id
+              return messages.map((msg) => (
+                <MessageBubble
+                  key={msg.id}
+                  message={msg}
+                  toolResultsById={toolResultsById}
+                  runningToolIds={runningToolIds}
+                  pendingApprovalsByToolId={pendingApprovalsByToolId}
+                  isLastAssistant={msg.id === lastAssistantId}
+                  disabled={isStreaming}
+                  onApprove={handleApprove}
+                  onReject={handleReject}
+                  onEditResend={handleEditResend}
+                  onRegenerate={handleRegenerate}
+                />
+              ))
+            })()}
 
             {draft && (
               <div className="flex items-start gap-3">

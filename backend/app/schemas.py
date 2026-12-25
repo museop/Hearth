@@ -110,6 +110,11 @@ class ChatRequest(BaseModel):
     content: str = Field(min_length=1)
 
 
+class TruncateMessagesRequest(BaseModel):
+    message_id: str
+    inclusive: bool = True
+
+
 class ApprovalDecision(BaseModel):
     approved: bool
     reason: str = ""

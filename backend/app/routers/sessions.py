@@ -9,6 +9,7 @@ from app.schemas import (
     SessionCreate,
     SessionResponse,
     SessionUpdate,
+    TruncateMessagesRequest,
 )
 from app.state import AppContext, get_ctx
 
@@ -49,6 +50,24 @@ def delete_session(session_id: str, ctx: AppContext = Depends(get_ctx)) -> None:
 def get_messages(session_id: str, ctx: AppContext = Depends(get_ctx)) -> list[MessageResponse]:
     if ctx.db.get_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    return ctx.db.list_messages(session_id)
+
+
+@router.post("/{session_id}/truncate", response_model=list[MessageResponse])
+def truncate_messages(
+    session_id: str,
+    payload: TruncateMessagesRequest,
+    ctx: AppContext = Depends(get_ctx),
+) -> list[MessageResponse]:
+    if ctx.db.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    deleted = ctx.db.delete_messages_from(
+        session_id=session_id,
+        message_id=payload.message_id,
+        inclusive=payload.inclusive,
+    )
+    if deleted < 0:
+        raise HTTPException(status_code=404, detail="Message not found in session")
     return ctx.db.list_messages(session_id)
 
 
