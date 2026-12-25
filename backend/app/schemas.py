@@ -123,6 +123,19 @@ class ApprovalDecision(BaseModel):
     allow_for_session: bool = False
 
 
+class PendingApprovalResponse(BaseModel):
+    approval_id: str
+    tool_call_id: str
+    tool_name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    diff_preview: str | None = None
+
+
+class SessionPendingResponse(BaseModel):
+    running: bool
+    pending_approvals: list[PendingApprovalResponse] = Field(default_factory=list)
+
+
 class McpServerCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     transport: McpTransport = "stdio"

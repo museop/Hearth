@@ -3,6 +3,7 @@ import type {
   McpServer,
   McpTransport,
   Message,
+  PendingApproval,
   ProviderProfile,
   Session,
   Settings,
@@ -47,6 +48,10 @@ export const api = {
     jsonRequest<void>(`/api/sessions/${id}`, { method: 'DELETE' }),
   listMessages: (sessionId: string) =>
     jsonRequest<Message[]>(`/api/sessions/${sessionId}/messages`),
+  getSessionPending: (sessionId: string) =>
+    jsonRequest<{ running: boolean; pending_approvals: PendingApproval[] }>(
+      `/api/sessions/${sessionId}/pending`,
+    ),
   compactSession: (sessionId: string, keepRecent = 4) =>
     jsonRequest<CompactResult>(`/api/sessions/${sessionId}/compact`, {
       method: 'POST',

@@ -93,6 +93,18 @@ class AgentRunner:
         self.approvals = approvals
         self._client_factory = client_factory or _default_client_factory
         self._cancel_events: dict[str, asyncio.Event] = {}
+        self._session_locks: dict[str, asyncio.Lock] = {}
+
+    def _get_lock(self, session_id: str) -> asyncio.Lock:
+        lock = self._session_locks.get(session_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._session_locks[session_id] = lock
+        return lock
+
+    def is_running(self, session_id: str) -> bool:
+        lock = self._session_locks.get(session_id)
+        return bool(lock and lock.locked())
 
     def stop_session(self, session_id: str) -> bool:
         ev = self._cancel_events.get(session_id)
@@ -107,44 +119,56 @@ class AgentRunner:
         session_id: str,
         user_content: str,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-        session = self.db.get_session(session_id)
-        if session is None:
-            yield ("error", {"message": "Session not found."})
+        lock = self._get_lock(session_id)
+        if lock.locked():
+            yield ("error", {"message": "Session already has an active generation running."})
             return
 
-        existing_messages = self.db.list_messages(session_id)
-        user_msg = self.db.add_message(session_id=session_id, role="user", content=user_content)
-        yield ("user_message", {"message": user_msg.model_dump()})
+        async with lock:
+            session = self.db.get_session(session_id)
+            if session is None:
+                yield ("error", {"message": "Session not found."})
+                return
 
-        # Auto-title new sessions from the first user prompt
-        if not existing_messages and session.title in ("새 대화", "New Chat", ""):
-            short_title = " ".join(user_content.strip().split())[:42]
-            if len(user_content.strip()) > 42:
-                short_title += "…"
-            updated = self.db.update_session(session_id, short_title or "새 대화")
-            if updated:
-                yield ("session_updated", {"session": updated.model_dump()})
+            existing_messages = self.db.list_messages(session_id)
+            user_msg = self.db.add_message(session_id=session_id, role="user", content=user_content)
+            yield ("user_message", {"message": user_msg.model_dump()})
 
-        async for event in self._run_assistant_loop(session_id):
-            yield event
+            # Auto-title new sessions from the first user prompt
+            if not existing_messages and session.title in ("새 대화", "New Chat", ""):
+                short_title = " ".join(user_content.strip().split())[:42]
+                if len(user_content.strip()) > 42:
+                    short_title += "…"
+                updated = self.db.update_session(session_id, short_title or "새 대화")
+                if updated:
+                    yield ("session_updated", {"session": updated.model_dump()})
+
+            async for event in self._run_assistant_loop(session_id):
+                yield event
 
     async def regenerate_turn(
         self,
         session_id: str,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-        if self.db.get_session(session_id) is None:
-            yield ("error", {"message": "Session not found."})
+        lock = self._get_lock(session_id)
+        if lock.locked():
+            yield ("error", {"message": "Session already has an active generation running."})
             return
 
-        history = self.db.list_messages(session_id)
-        last_user = next((m for m in reversed(history) if m.role == "user"), None)
-        if last_user is None:
-            yield ("error", {"message": "No user message found to regenerate from."})
-            return
+        async with lock:
+            if self.db.get_session(session_id) is None:
+                yield ("error", {"message": "Session not found."})
+                return
 
-        self.db.delete_messages_from(session_id, last_user.id, inclusive=False)
-        async for event in self._run_assistant_loop(session_id):
-            yield event
+            history = self.db.list_messages(session_id)
+            last_user = next((m for m in reversed(history) if m.role == "user"), None)
+            if last_user is None:
+                yield ("error", {"message": "No user message found to regenerate from."})
+                return
+
+            self.db.delete_messages_from(session_id, last_user.id, inclusive=False)
+            async for event in self._run_assistant_loop(session_id):
+                yield event
 
     async def _run_assistant_loop(
         self,
@@ -262,12 +286,18 @@ class AgentRunner:
                     if self.registry.requires_approval(
                         tc_name, settings.approval_mode
                     ) and not self.approvals.is_tool_allowed_for_session(session_id, tc_name):
-                        approval_id, future = self.approvals.create(session_id)
                         diff_preview = preview_file_diff(
                             tc_name,
                             tc_args,
                             settings.workspace_dir,
                             restrict_to_workspace=settings.restrict_to_workspace,
+                        )
+                        approval_id, future = self.approvals.create(
+                            session_id=session_id,
+                            tool_call_id=tc_id,
+                            tool_name=tc_name,
+                            arguments=tc_args,
+                            diff_preview=diff_preview,
                         )
                         yield (
                             "approval_required",

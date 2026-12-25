@@ -24,6 +24,8 @@ async def stream_chat(
 ) -> StreamingResponse:
     if ctx.db.get_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    if ctx.agent.is_running(session_id):
+        raise HTTPException(status_code=409, detail="Session already has an active generation running")
 
     async def event_generator() -> AsyncIterator[str]:
         async for event_name, data in ctx.agent.run_turn(session_id, payload.content):
@@ -47,6 +49,8 @@ async def regenerate_chat(
 ) -> StreamingResponse:
     if ctx.db.get_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    if ctx.agent.is_running(session_id):
+        raise HTTPException(status_code=409, detail="Session already has an active generation running")
 
     async def event_generator() -> AsyncIterator[str]:
         async for event_name, data in ctx.agent.regenerate_turn(session_id):
