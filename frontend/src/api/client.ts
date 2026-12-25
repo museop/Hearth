@@ -137,6 +137,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateMcpServer: (
+    id: string,
+    payload: Partial<{
+      name: string
+      transport: McpTransport
+      command: string
+      args: string[]
+      env: Record<string, string>
+      url: string
+      headers: Record<string, string>
+      enabled: boolean
+    }>,
+  ) =>
+    jsonRequest<McpServer>(`/api/mcp/servers/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   deleteMcpServer: (id: string) =>
     jsonRequest<void>(`/api/mcp/servers/${id}`, { method: 'DELETE' }),
   reconnectMcpServer: (id: string) =>
