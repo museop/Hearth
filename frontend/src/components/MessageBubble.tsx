@@ -174,8 +174,29 @@ export function MessageBubble({
             </div>
           ) : (
             <>
-              <div className="rounded-2xl rounded-tr-sm bg-blue-600/90 text-white px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-sm">
-                {message.content}
+              <div className="rounded-2xl rounded-tr-sm bg-blue-600/90 text-white px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-sm space-y-2">
+                {message.attachments && message.attachments.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {message.attachments.map((att, idx) =>
+                      att.kind === 'image' ? (
+                        <img
+                          key={idx}
+                          src={att.content}
+                          alt={att.name}
+                          className="max-h-48 max-w-full rounded-lg border border-white/20 object-contain"
+                        />
+                      ) : (
+                        <span
+                          key={idx}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-blue-700/70 text-xs font-mono"
+                        >
+                          <FileText className="w-3 h-3" /> {att.name}
+                        </span>
+                      ),
+                    )}
+                  </div>
+                )}
+                {message.content && <div>{message.content}</div>}
               </div>
               {!disabled && onEditResend && (
                 <button

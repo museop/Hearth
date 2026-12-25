@@ -117,6 +117,13 @@ class ToolCallData(BaseModel):
     arguments: dict[str, Any] | str
 
 
+class AttachmentData(BaseModel):
+    kind: Literal["image", "text"]
+    name: str
+    mime_type: str = "text/plain"
+    content: str
+
+
 class MessageResponse(BaseModel):
     id: str
     session_id: str
@@ -124,6 +131,7 @@ class MessageResponse(BaseModel):
     content: str = ""
     thinking: str = ""
     tool_calls: list[ToolCallData] = Field(default_factory=list)
+    attachments: list[AttachmentData] = Field(default_factory=list)
     tool_call_id: str | None = None
     tool_name: str | None = None
     status: str = "done"
@@ -131,7 +139,8 @@ class MessageResponse(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    content: str = Field(min_length=1)
+    content: str = ""
+    attachments: list[AttachmentData] = Field(default_factory=list)
     enable_thinking: bool = True
 
 

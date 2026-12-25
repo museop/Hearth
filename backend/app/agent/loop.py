@@ -8,7 +8,7 @@ from typing import Any, AsyncIterator, Callable
 from app.agent.approvals import ApprovalManager
 from app.db import Database
 from app.llm.client import OpenAICompatClient
-from app.schemas import ApprovalDecision, CompactResponse, MessageResponse, Settings
+from app.schemas import ApprovalDecision, AttachmentData, CompactResponse, MessageResponse, Settings
 from app.tools.local import preview_file_diff
 from app.tools.registry import ToolRegistry
 
@@ -55,7 +55,29 @@ def _format_openai_messages(
                 }
             )
         elif m.role == "user":
-            msgs.append({"role": "user", "content": m.content})
+            if not m.attachments:
+                msgs.append({"role": "user", "content": m.content})
+            else:
+                text_parts: list[str] = []
+                if m.content:
+                    text_parts.append(m.content)
+                image_parts: list[dict[str, Any]] = []
+                for att in m.attachments:
+                    if att.kind == "text":
+                        body = att.content[:24000]
+                        text_parts.append(f'<attached_file name="{att.name}">\n{body}\n</attached_file>')
+                    elif att.kind == "image" and att.content.startswith("data:image/"):
+                        image_parts.append({"type": "image_url", "image_url": {"url": att.content}})
+
+                combined_text = "\n\n".join(text_parts)
+                if image_parts:
+                    content_blocks: list[dict[str, Any]] = []
+                    if combined_text:
+                        content_blocks.append({"type": "text", "text": combined_text})
+                    content_blocks.extend(image_parts)
+                    msgs.append({"role": "user", "content": content_blocks})
+                else:
+                    msgs.append({"role": "user", "content": combined_text})
         elif m.role == "assistant":
             entry: dict[str, Any] = {"role": "assistant", "content": m.content or ""}
             if m.tool_calls:
@@ -125,6 +147,7 @@ class AgentRunner:
         session_id: str,
         user_content: str,
         enable_thinking: bool = True,
+        attachments: list[AttachmentData] | None = None,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         lock = self._get_lock(session_id)
         if lock.locked():
@@ -138,13 +161,20 @@ class AgentRunner:
                 return
 
             existing_messages = self.db.list_messages(session_id)
-            user_msg = self.db.add_message(session_id=session_id, role="user", content=user_content)
+            att_dicts = [a.model_dump() for a in (attachments or [])]
+            user_msg = self.db.add_message(
+                session_id=session_id,
+                role="user",
+                content=user_content,
+                attachments=att_dicts,
+            )
             yield ("user_message", {"message": user_msg.model_dump()})
 
             # Auto-title new sessions from the first user prompt
             if not existing_messages and session.title in ("새 대화", "New Chat", ""):
-                short_title = " ".join(user_content.strip().split())[:42]
-                if len(user_content.strip()) > 42:
+                seed_text = user_content.strip() or (attachments[0].name if attachments else "")
+                short_title = " ".join(seed_text.split())[:42]
+                if len(seed_text) > 42:
                     short_title += "…"
                 updated = self.db.update_session(session_id, short_title or "새 대화")
                 if updated:

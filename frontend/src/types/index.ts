@@ -54,6 +54,13 @@ export interface ToolCallData {
   arguments: Record<string, unknown> | string
 }
 
+export interface AttachmentData {
+  kind: 'image' | 'text'
+  name: string
+  mime_type: string
+  content: string
+}
+
 export interface Message {
   id: string
   session_id: string
@@ -61,6 +68,7 @@ export interface Message {
   content: string
   thinking: string
   tool_calls: ToolCallData[]
+  attachments?: AttachmentData[]
   tool_call_id?: string | null
   tool_name?: string | null
   status: string

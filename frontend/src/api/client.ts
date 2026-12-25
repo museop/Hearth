@@ -1,4 +1,5 @@
 import type {
+  AttachmentData,
   CompactResult,
   McpServer,
   McpTransport,
@@ -225,11 +226,12 @@ export async function streamChatTurn(
   onEvent: (event: string, data: Record<string, unknown>) => void,
   signal?: AbortSignal,
   enableThinking = true,
+  attachments: AttachmentData[] = [],
 ): Promise<void> {
   const res = await fetch(`/api/sessions/${sessionId}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content, enable_thinking: enableThinking }),
+    body: JSON.stringify({ content, attachments, enable_thinking: enableThinking }),
     signal,
   })
   await consumeSseResponse(res, onEvent)
