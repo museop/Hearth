@@ -7,6 +7,7 @@ from app.schemas import (
     CompactResponse,
     MessageResponse,
     SessionCreate,
+    SessionPendingResponse,
     SessionResponse,
     SessionUpdate,
     TruncateMessagesRequest,
@@ -51,6 +52,19 @@ def get_messages(session_id: str, ctx: AppContext = Depends(get_ctx)) -> list[Me
     if ctx.db.get_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return ctx.db.list_messages(session_id)
+
+
+@router.get("/{session_id}/pending", response_model=SessionPendingResponse)
+def get_session_pending(
+    session_id: str,
+    ctx: AppContext = Depends(get_ctx),
+) -> SessionPendingResponse:
+    if ctx.db.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return SessionPendingResponse(
+        running=ctx.agent.is_running(session_id),
+        pending_approvals=ctx.approvals.list_pending(session_id),
+    )
 
 
 @router.post("/{session_id}/truncate", response_model=list[MessageResponse])

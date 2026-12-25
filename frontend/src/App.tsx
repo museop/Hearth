@@ -49,6 +49,7 @@ export function App() {
   const [draft, setDraft] = useState<StreamingDraft | null>(null)
   const [runningToolIds, setRunningToolIds] = useState<Set<string>>(new Set())
   const [pendingApprovals, setPendingApprovals] = useState<PendingApproval[]>([])
+  const [sessionBusyRemote, setSessionBusyRemote] = useState(false)
   const [streamError, setStreamError] = useState<string | null>(null)
 
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -121,13 +122,18 @@ export function App() {
   useEffect(() => {
     if (!activeSessionId) {
       setMessages([])
+      setPendingApprovals([])
+      setSessionBusyRemote(false)
       return
     }
     let cancelled = false
-    api
-      .listMessages(activeSessionId)
-      .then((msgs) => {
-        if (!cancelled) setMessages(msgs)
+    Promise.all([api.listMessages(activeSessionId), api.getSessionPending(activeSessionId)])
+      .then(([msgs, pending]) => {
+        if (!cancelled) {
+          setMessages(msgs)
+          setPendingApprovals(pending.pending_approvals)
+          setSessionBusyRemote(pending.running)
+        }
       })
       .catch((e) => {
         if (!cancelled) setStreamError(e instanceof Error ? e.message : '메시지 로드 실패')
@@ -357,12 +363,35 @@ export function App() {
     abortRef.current?.abort()
   }
 
+  const refreshActiveSession = useCallback(async () => {
+    if (!activeSessionId) return
+    const [msgs, pending] = await Promise.all([
+      api.listMessages(activeSessionId),
+      api.getSessionPending(activeSessionId),
+    ])
+    setMessages(msgs)
+    setPendingApprovals(pending.pending_approvals)
+    setSessionBusyRemote(pending.running)
+  }, [activeSessionId])
+
   const handleApprove = async (approvalId: string, allowForSession = false) => {
     await api.resolveApproval(approvalId, true, '', allowForSession)
+    if (!isStreaming && activeSessionId) {
+      setPendingApprovals((prev) => prev.filter((a) => a.approval_id !== approvalId))
+      setTimeout(() => {
+        refreshActiveSession().catch(() => {})
+      }, 600)
+    }
   }
 
   const handleReject = async (approvalId: string, reason: string) => {
     await api.resolveApproval(approvalId, false, reason)
+    if (!isStreaming && activeSessionId) {
+      setPendingApprovals((prev) => prev.filter((a) => a.approval_id !== approvalId))
+      setTimeout(() => {
+        refreshActiveSession().catch(() => {})
+      }, 600)
+    }
   }
 
   const handleCompact = async () => {
@@ -573,6 +602,31 @@ export function App() {
                       <div className="text-xs text-zinc-500 animate-pulse py-1.5">응답 생성 중...</div>
                     )
                   )}
+                </div>
+              </div>
+            )}
+
+            {sessionBusyRemote && !isStreaming && (
+              <div className="rounded-lg border border-amber-500/40 bg-amber-950/25 px-4 py-2.5 text-xs text-amber-200 flex items-center justify-between gap-2">
+                <span>백그라운드에서 진행 중인 응답 또는 승인 대기 상태가 복원되었습니다.</span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => refreshActiveSession().catch(() => {})}
+                    className="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 cursor-pointer"
+                  >
+                    상태 새로고침
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await handleStop()
+                      await refreshActiveSession().catch(() => {})
+                    }}
+                    className="px-2 py-1 rounded bg-rose-600/90 hover:bg-rose-500 text-white cursor-pointer"
+                  >
+                    중단
+                  </button>
                 </div>
               </div>
             )}
