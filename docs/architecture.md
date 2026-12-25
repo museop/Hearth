@@ -1,81 +1,177 @@
 # 아키텍처
 
-## 전체 구성
+Hearth는 **브라우저 채팅 화면**, **로컬 FastAPI 백엔드**, **SQLite 저장소**, 그리고 **외부 LLM/도구(Ollama, OpenAI, MCP)** 네 축으로 나뉩니다. 모든 상태와 도구 실행은 사용자 로컬 머신 안에서 처리되며, 모델 호출만 설정된 OpenAI 호환 엔드포인트로 나갑니다.
 
-```text
-Browser (React / Vite :5173)
-   │  REST + POST SSE (/api/*)
-   ▼
-FastAPI Backend (:8000)
-   ├── AppContext (app.state.ctx)
-   │     ├── Database          ──▶ data/agent.db (SQLite, WAL)
-   │     ├── ToolRegistry      ──▶ 내장 도구(local, web) + MCP 도구
-   │     ├── McpManager        ──▶ 외부 MCP 서버 (stdio / http / sse)
-   │     ├── ApprovalManager   ──▶ 대기 중 승인 Future + 세션별 허용 도구 맵
-   │     └── AgentRunner       ──▶ 세션별 asyncio.Lock + OpenAICompatClient ──▶ Ollama / OpenAI 등
+## 1. 전체 시스템 구조
+
+```mermaid
+flowchart LR
+    User["사용자 (브라우저)"] --> UI["React + Vite UI<br/>(:5173)"]
+    UI -- "REST / SSE 스트림 (/api/*)" --> API["FastAPI 백엔드<br/>(:8000)"]
+
+    subgraph Backend["로컬 백엔드"]
+        API --> Loop["에이전트 루프<br/>(세션 락 · 대화 압축)"]
+        Loop <--> Approval["승인 대기열<br/>(HITL · 세션 허용)"]
+        Loop --> Registry["도구 레지스트리"]
+        API <--> DB[("SQLite DB<br/>(data/agent.db)")]
+        Loop <--> DB
+    end
+
+    Loop -- "OpenAI Chat Completions API" --> LLM["LLM 서버<br/>(Ollama / OpenAI / OpenRouter)"]
+    Registry --> LocalTools["로컬 도구<br/>(파일 · 검색 · 셸)"]
+    Registry --> WebTools["웹 도구<br/>(DuckDuckGo · URL 페치)"]
+    Registry --> MCP["MCP 클라이언트<br/>(stdio / HTTP / SSE)"]
+    MCP <--> ExtMCP["외부 MCP 서버들"]
 ```
 
-백엔드 의존성 조립은 `backend/app/state.py`의 `build_context()`에서 한 번에 이루어집니다. `create_app(db_path=..., client_factory=...)` 형태로 진입점을 열어 두어 테스트에서는 임시 SQLite 파일과 가짜 LLM 클라이언트를 그대로 주입할 수 있습니다.
+- **프론트엔드와 백엔드의 경계**: 브라우저는 모델 API 키나 로컬 파일시스템에 직접 접근하지 않습니다. 모든 요청은 `/api/*`를 거쳐 백엔드가 중계합니다.
+- **모델 독립성**: 백엔드는 OpenAI Chat Completions 규격만 사용하므로, 로컬 Ollama(`qwen3:8b`)에서 OpenAI·OpenRouter·vLLM 등으로 전환해도 에이전트 루프와 도구 호출 방식은 동일하게 동작합니다.
+- **테스트 용이성**: 백엔드 조립 진입점(`create_app`)에 DB 경로와 LLM 클라이언트 팩토리를 주입할 수 있어, 자동 테스트에서는 임시 SQLite 파일과 가짜 모델로 전체 흐름을 검증합니다.
 
-## 에이전트 루프 동작 (`backend/app/agent/loop.py`)
+---
 
-채팅 전송(`POST /api/sessions/{session_id}/chat`)과 마지막 응답 재생성(`POST /api/sessions/{session_id}/regenerate`)은 모두 세션별 `asyncio.Lock`을 획득한 뒤 공통 `_run_assistant_loop()`를 실행합니다. 이미 실행 중인 세션에 중복 요청이 들어오면 라우터에서 `409 Conflict`를 반환합니다.
+## 2. 채팅 한 턴과 도구 승인(HITL) 흐름
 
-1. 채팅 전송 시 사용자 메시지(텍스트 및 `attachments`)를 DB에 저장하고 `user_message` 이벤트를 보냅니다. 재생성 시에는 마지막 `user` 메시지 이후의 응답/도구 메시지만 삭제하고 루프를 시작합니다.
-2. 세션의 첫 메시지이고 제목이 기본값(`새 대화`)이면 메시지(또는 첫 첨부 파일명) 앞 42자를 따서 세션 제목을 자동 갱신합니다(`session_updated`).
-3. 최대 `settings.max_steps`회까지 아래 루프를 반복합니다.
-   - DB에서 해당 세션의 전체 메시지를 읽어 OpenAI `messages` 배열로 직렬화합니다.
-     - 세션별 `system_prompt`가 있으면 전역 설정보다 우선 적용하고, 끝에 `workspace_dir` 경로를 덧붙입니다.
-     - `enable_thinking=False`이고 모델명에 `qwen3`가 포함되면 시스템 프롬프트에 `/no_think` 힌트를 추가합니다.
-     - 압축 요약 메시지(`role="system", status="compacted"`)는 `"Summary of earlier conversation:\n..."` 형태로 포함합니다.
-     - 텍스트 첨부만 있는 `user` 메시지는 `<attached_file name="...">` 블록이 합쳐진 문자열로, 이미지 첨부가 포함된 경우에는 OpenAI 멀티모달 `content` 배열(`text` + `image_url` data URI)로 직렬화합니다.
-   - `OpenAICompatClient.stream_chat()`으로 스트리밍 응답을 받으면서 `thinking_delta`와 `content_delta`를 즉시 전송합니다.
-   - 스트림 종료 시 토큰 사용량(`usage`가 없으면 문자 수 기반 추정치)을 `sessions` 테이블에 기록하고 `usage` SSE 이벤트를 발행합니다.
-   - 누적된 `content`, `thinking`, `tool_calls`를 `assistant` 메시지로 저장하고 `assistant_done`을 보냅니다.
-   - `tool_calls`가 비어 있으면 `done` 이벤트를 보내고 턴을 종료합니다.
-   - `tool_calls`가 있으면 각 도구를 순서대로 실행하고 결과를 `tool` 역할 메시지로 저장한 뒤 다음 루프로 넘깁니다.
+단순 채팅과 달리 에이전트는 모델이 도구를 요청하면 실행 결과를 다시 모델에 돌려주는 루프를 돕니다. 파일 쓰기·수정·셸 실행·MCP 도구처럼 부수 효과가 있는 작업은 실행 전에 루프를 잠시 멈추고 브라우저에 승인을 요청합니다.
 
-## 추론(Thinking) 스트림 분리 및 제어 (`backend/app/llm/client.py`)
+```mermaid
+sequenceDiagram
+    actor User as 사용자 (브라우저)
+    participant API as 백엔드 (에이전트 루프)
+    participant LLM as LLM (Ollama 등)
+    participant Tool as 로컬 / 웹 / MCP 도구
 
-OpenAI 호환 서버마다 추론 텍스트를 내려주는 방식이 다릅니다.
+    User->>API: POST /api/sessions/{id}/chat (메시지 + 첨부)
+    API-->>User: SSE: user_message
 
-- Ollama의 `qwen3:8b`, DeepSeek, vLLM 일부 설정은 `delta.reasoning` 또는 `delta.reasoning_content`(또는 Pydantic `model_extra`) 필드에 추론 토큰을 담아 보냅니다.
-- 일부 프록시나 구버전 서버는 일반 `delta.content` 안에 `<think>...</think>` 태그를 섞어 보냅니다.
+    loop 최대 max_steps 회
+        API->>LLM: 대화 히스토리 + 사용 가능한 도구 목록 전달
+        LLM-->>API: 추론 토큰 / 응답 텍스트 / tool_calls 스트리밍
+        API-->>User: SSE: thinking_delta, content_delta, usage, assistant_done
 
-`OpenAICompatClient.stream_chat()`은 두 경우를 모두 처리합니다. `delta.content`는 `ThinkStreamParser`를 통과시키며, `<th` / `ink>`처럼 태그가 청크 경계에서 잘려 들어오는 경우 태그 접두사와 일치하는 꼬리 문자열은 버퍼에 보류했다가 다음 청크와 합쳐 판별합니다.
+        alt 도구를 호출하지 않은 경우
+            API-->>User: SSE: done (턴 종료)
+        else 도구를 호출한 경우
+            opt 위험 도구이고 세션 허용 목록에 없는 경우
+                API-->>User: SSE: approval_required (인자 + Diff 미리보기)
+                Note over API: 사용자 응답이 올 때까지 비동기 대기
+                User->>API: POST /api/approvals/{approval_id} (승인 / 세션 허용 / 거절)
+                API-->>User: SSE: approval_resolved
+            end
 
-스트림 호출 시 `stream_options={"include_usage": True}`와(추론 비활성화 시) `extra_body={"think": False}`를 함께 전달하며, 이를 지원하지 않는 호환 서버에서 오류가 나면 해당 필드를 제거해 한 번 더 폴백 호출합니다.
+            alt 승인됨 (또는 안전 도구)
+                API-->>User: SSE: tool_start
+                API->>Tool: 도구 실행
+                Tool-->>API: 실행 결과 반환
+                API-->>User: SSE: tool_result (DB 저장 후 다음 루프로)
+            else 거절됨
+                API-->>User: SSE: tool_result (거절 사유를 모델에 전달)
+            end
+        end
+    end
+```
 
-## 사용자 승인(HITL), Diff 미리보기, 상태 복원
+### 이 구조에서 챙긴 안전장치
 
-위험도가 `risky`로 분류된 도구(또는 `approval_mode == "always"`일 때 모든 도구) 중 해당 세션에서 아직 "항상 허용"되지 않은 도구는 실행 전에 멈춥니다.
+- **세션 단위 실행 락**: 같은 세션에 동시에 두 요청이 들어오면 메시지 순서가 꼬이지 않도록 `409 Conflict`로 막습니다.
+- **새로고침 복원**: 승인 대기 중에 브라우저를 새로고침해도 백엔드 대기열에 승인 요청이 남아 있습니다. 프론트엔드가 세션 진입 시 `/pending`을 함께 조회해 승인 카드를 다시 띄워 줍니다.
+- **중단 처리**: 사용자가 중지 버튼을 누르면 취소 플래그가 켜지고 대기 중인 승인도 즉시 거절 상태로 풀려 백엔드 작업이 걸리지 않고 종료됩니다.
 
-1. `write_file`/`edit_file`의 경우 `preview_file_diff()`로 실행 전 unified diff(최대 300줄 / 12KB)를 계산합니다.
-2. `ApprovalManager.create()`가 메타데이터(`tool_call_id`, `tool_name`, `arguments`, `diff_preview`)와 `asyncio.Future`를 등록합니다.
-3. SSE로 `approval_required`를 보내고 `await future`로 대기합니다. 브라우저가 새로고침되더라도 `GET /api/sessions/{session_id}/pending`을 통해 실행 여부와 대기 중인 승인 목록을 그대로 복원할 수 있습니다.
-4. 사용자가 `POST /api/approvals/{approval_id}`로 결정을 제출하면 `ApprovalManager.resolve()`가 `Future`를 풀어 루프를 재개합니다.
-   - 승인 + `allow_for_session: true`: 해당 세션의 허용 도구 집합에 기록해 이후 같은 도구는 재질문 없이 실행합니다.
-   - 거절: 도구를 실행하지 않고 거절 사유가 담긴 `tool` 메시지(`status="rejected"`)를 저장해 모델에 넘깁니다.
+---
 
-`POST /api/sessions/{session_id}/stop`이 호출되면 세션의 취소 `asyncio.Event`가 설정되고 대기 중인 승인 `Future`도 모두 거절 상태로 풀려 정리됩니다.
+## 3. 요청 조립과 추론·압축 처리
 
-## 대화 요약(Compaction)
+매 턴 LLM으로 보내는 컨텍스트는 아래 순서로 조립됩니다.
 
-`POST /api/sessions/{session_id}/compact`는 최근 `keep_recent`(기본 4)개 메시지를 제외한 앞부분을 현재 활성 모델(`complete_text()`)로 요약합니다. 경계 지점이 `tool` 메시지에 걸리면 `assistant(tool_calls)`와 `tool` 결과 쌍이 분리되지 않도록 경계를 앞으로 보정한 뒤, 요약된 메시지들을 삭제하고 첫 메시지 타임스탬프 위치에 `role="system", status="compacted"` 요약 메시지를 삽입합니다.
+```mermaid
+flowchart TD
+    Hist["SQLite 세션 히스토리"] --> Format["메시지 직렬화"]
+    Sys["시스템 프롬프트<br/>(세션 전용 우선, 없으면 전역)"] --> Format
+    WS["작업 디렉터리 경로<br/>+ Think OFF 시 /no_think"] --> Format
+    Att["첨부 파일 처리<br/>(텍스트 블록 / 이미지 image_url)"] --> Format
 
-## SQLite 스키마 (`backend/app/db.py`)
+    Format --> LLMCall["LLM 스트리밍 호출"]
+    LLMCall --> Split{"추론 텍스트 분리"}
+    Split -- "reasoning 필드 또는 think 태그" --> Think["thinking_delta (접이식 패널)"]
+    Split -- "일반 응답 본문" --> Content["content_delta (마크다운 렌더링)"]
+    Split -- "함수 호출 요청" --> Tools["도구 실행 단계"]
+```
 
-`sqlite3` 표준 라이브러리만 사용하며, 연결마다 `PRAGMA foreign_keys = ON`, `PRAGMA journal_mode = WAL`을 켜고 `threading.Lock`으로 쓰기 충돌을 막습니다. 기존 DB 파일에 새 컬럼이 없을 때는 기동 시 `PRAGMA table_info`를 확인해 `ALTER TABLE` 마이그레이션을 자동 수행합니다.
+- **추론(Thinking) 분리**: 서버마다 추론 내용을 `reasoning` 별도 필드로 주기도 하고 본문 안에 `<think>...</think>` 태그로 섞어 주기도 합니다. 백엔드 파서가 두 형식을 모두 분리해 주므로 UI는 모델 종류와 무관하게 추론 과정을 접이식 패널로 표시합니다.
+- **대화 압축(Compaction)**: 대화가 길어져 로컬 소형 모델의 컨텍스트가 찰 때는 최근 몇 개 메시지만 남기고 앞부분을 모델로 요약합니다. 이때 `도구 호출`과 `도구 결과` 쌍이 중간에 잘리지 않도록 경계를 보정해 API 형식 오류를 막습니다.
 
-- `sessions`: `id`, `title`, `system_prompt`, `prompt_tokens`, `completion_tokens`, `created_at`, `updated_at`
-- `messages`: `id`, `session_id` (FK, cascade delete), `role`, `content`, `thinking`, `tool_calls_json`, `attachments_json`, `tool_call_id`, `tool_name`, `status` (`done` | `error` | `rejected` | `cancelled` | `compacted`), `created_at`
-- `settings`: `key`, `value` (JSON 문자열로 직렬화)
-- `provider_profiles`: `id`, `name` (UNIQUE), `base_url`, `api_key`, `default_model`, `created_at`
-- `prompt_presets`: `id`, `command` (UNIQUE), `title`, `content`, `created_at`
-- `mcp_servers`: `id`, `name` (UNIQUE), `transport`, `command`, `args_json`, `env_json`, `url`, `headers_json`, `enabled`, `created_at`
+---
 
-## 현재 제약 사항
+## 4. 데이터 모델 (SQLite)
 
-- `ApprovalManager`, 세션 락, 취소 이벤트는 프로세스 메모리에만 존재하므로 백엔드 프로세스가 재시작되면 진행 중이던 승인 요청과 세션 허용 목록은 초기화됩니다.
-- 단일 사용자 로컬 도구 기준이라 별도 로그인 인증이나 CORS 제한을 두지 않았습니다. 외부 네트워크에 직접 노출할 용도는 아닙니다.
-- 설정 및 MCP 조회 API는 현재 `api_key`, `env`, `headers` 값을 그대로 반환합니다.
+로컬 단일 사용자 환경에 맞춰 별도 DB 서버 없이 `data/agent.db` 파일 하나(WAL 모드)로 모든 데이터를 관리합니다. 새 컬럼이 추가되면 서버 기동 시 자동으로 `ALTER TABLE` 마이그레이션을 수행합니다.
+
+```mermaid
+erDiagram
+    sessions ||--o{ messages : "포함 (cascade delete)"
+
+    sessions {
+        string id PK
+        string title
+        string system_prompt
+        int prompt_tokens
+        int completion_tokens
+        string created_at
+        string updated_at
+    }
+
+    messages {
+        string id PK
+        string session_id FK
+        string role
+        string content
+        string thinking
+        string tool_calls_json
+        string attachments_json
+        string tool_call_id
+        string tool_name
+        string status
+        string created_at
+    }
+
+    settings {
+        string key PK
+        string value
+    }
+
+    provider_profiles {
+        string id PK
+        string name UK
+        string base_url
+        string api_key
+        string default_model
+        string created_at
+    }
+
+    prompt_presets {
+        string id PK
+        string command UK
+        string title
+        string content
+        string created_at
+    }
+
+    mcp_servers {
+        string id PK
+        string name UK
+        string transport
+        string command
+        string args_json
+        string env_json
+        string url
+        string headers_json
+        int enabled
+        string created_at
+    }
+```
+
+## 5. 현재 구조의 제약
+
+- 승인 대기열, 세션별 허용 도구 목록, 실행 락은 백엔드 메모리에 보관됩니다. 서버를 재시작하면 진행 중이던 승인 대기와 세션 허용 기록은 초기화됩니다.
+- 로컬 개인용 워크벤치 기준이라 로그인 인증이나 CORS 제한을 두지 않았습니다. 외부 네트워크에 직접 공개하는 구성은 권장하지 않습니다.
+- 설정·프로필·MCP 조회 API는 현재 저장된 시크릿(`api_key`, `env`, `headers`)을 마스킹 없이 반환합니다.

@@ -95,24 +95,29 @@ data: <json_payload>
 
 ### 실제 도구 호출 턴의 이벤트 순서 예시
 
-위험 도구(`edit_file`)가 호출되어 승인 후 실행되는 경우:
+위험 도구(`edit_file`)가 호출되어 승인 후 실행되는 흐름입니다.
 
-```text
-user_message
--> assistant_start (step: 1)
--> thinking_delta ... (반복)
--> usage
--> assistant_done (tool_calls: [edit_file])
--> approval_required (diff_preview 포함)
--> approval_resolved (approved: true, allow_for_session: false)
--> tool_start
--> tool_result
--> assistant_start (step: 2)
--> thinking_delta ...
--> content_delta ... (반복)
--> usage
--> assistant_done (tool_calls: [])
--> done (cancelled: false)
+```mermaid
+sequenceDiagram
+    participant Client as 브라우저
+    participant Server as FastAPI SSE
+
+    Client->>Server: POST /api/sessions/{id}/chat
+    Server-->>Client: user_message
+    Server-->>Client: assistant_start (step: 1)
+    Server-->>Client: thinking_delta (반복)
+    Server-->>Client: usage
+    Server-->>Client: assistant_done (tool_calls: [edit_file])
+    Server-->>Client: approval_required (diff_preview 포함)
+    Client->>Server: POST /api/approvals/{approval_id}
+    Server-->>Client: approval_resolved (approved: true)
+    Server-->>Client: tool_start
+    Server-->>Client: tool_result
+    Server-->>Client: assistant_start (step: 2)
+    Server-->>Client: thinking_delta / content_delta (반복)
+    Server-->>Client: usage
+    Server-->>Client: assistant_done (tool_calls: [])
+    Server-->>Client: done (cancelled: false)
 ```
 
 거절되면 `tool_start` 없이 바로 `tool_result`(`status: "rejected"`)가 전송되고 다음 스텝으로 넘어갑니다.

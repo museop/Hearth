@@ -18,7 +18,7 @@
       font-size: 14px;
     }
     .markdown-section {
-      max-width: 840px;
+      max-width: 860px;
       padding: 32px 24px 64px;
     }
     .markdown-section code,
@@ -29,11 +29,35 @@
       display: table;
       width: 100%;
     }
+    .markdown-section .mermaid {
+      margin: 20px 0;
+      padding: 16px;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      background: #fafafa;
+      text-align: center;
+      overflow-x: auto;
+    }
   </style>
 </head>
 <body>
   <div id="app">문서를 불러오는 중...</div>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
   <script>
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'neutral',
+      securityLevel: 'loose',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif',
+    })
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+    }
+
     window.$docsify = {
       name: 'Hearth',
       repo: 'museop/Hearth',
@@ -41,6 +65,25 @@
       subMaxLevel: 2,
       auto2top: true,
       relativePath: true,
+      markdown: {
+        renderer: {
+          code: function (code, lang) {
+            if (lang === 'mermaid') {
+              return '<div class="mermaid">' + escapeHtml(code) + '</div>'
+            }
+            return this.origin.code.apply(this, arguments)
+          },
+        },
+      },
+      plugins: [
+        function (hook) {
+          hook.doneEach(function () {
+            mermaid.run({ querySelector: '.mermaid' }).catch(function (err) {
+              console.error('Mermaid render error:', err)
+            })
+          })
+        },
+      ],
       search: {
         placeholder: '문서 검색',
         noData: '검색 결과가 없습니다.',
