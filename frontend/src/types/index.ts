@@ -5,11 +5,21 @@ export interface Settings {
   base_url: string
   api_key: string
   model: string
+  active_profile_id?: string | null
   system_prompt: string
   workspace_dir: string
   approval_mode: ApprovalMode
   max_steps: number
   temperature: number
+}
+
+export interface ProviderProfile {
+  id: string
+  name: string
+  base_url: string
+  api_key: string
+  default_model: string
+  created_at: string
 }
 
 export interface Session {

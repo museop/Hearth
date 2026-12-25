@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import { Bot, Send, ShieldCheck, Square, Sparkles } from 'lucide-react'
+import { Bot, RefreshCw, Send, ShieldCheck, Square, Sparkles } from 'lucide-react'
 import { api, streamChatTurn } from './api/client'
 import { McpModal } from './components/McpModal'
 import { MessageBubble } from './components/MessageBubble'
@@ -13,6 +13,7 @@ import type {
   McpServer,
   Message,
   PendingApproval,
+  ProviderProfile,
   Session,
   Settings,
   StreamingDraft,
@@ -35,6 +36,9 @@ export function App() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [settings, setSettings] = useState<Settings>(INITIAL_SETTINGS)
+  const [profiles, setProfiles] = useState<ProviderProfile[]>([])
+  const [availableModels, setAvailableModels] = useState<string[]>([])
+  const [loadingHeaderModels, setLoadingHeaderModels] = useState(false)
   const [tools, setTools] = useState<ToolInfo[]>([])
   const [mcpServers, setMcpServers] = useState<McpServer[]>([])
 
@@ -52,15 +56,51 @@ export function App() {
   const abortRef = useRef<AbortController | null>(null)
 
   const refreshMetadata = useCallback(async () => {
-    const [cfg, toolList, mcpList] = await Promise.all([
+    const [cfg, profileList, toolList, mcpList] = await Promise.all([
       api.getSettings(),
+      api.listProfiles(),
       api.listTools(),
       api.listMcpServers(),
     ])
     setSettings(cfg)
+    setProfiles(profileList)
     setTools(toolList)
     setMcpServers(mcpList)
   }, [])
+
+  const loadHeaderModels = useCallback(async () => {
+    setLoadingHeaderModels(true)
+    try {
+      const res = await api.listModels()
+      setAvailableModels(res.models)
+    } catch {
+      setAvailableModels([])
+    } finally {
+      setLoadingHeaderModels(false)
+    }
+  }, [])
+
+  const handleQuickProfileChange = async (profileId: string) => {
+    if (!profileId || isStreaming) return
+    try {
+      const updated = await api.activateProfile(profileId)
+      setSettings(updated)
+      setAvailableModels([])
+      await loadHeaderModels()
+    } catch (e) {
+      setStreamError(e instanceof Error ? e.message : '프로필 전환 실패')
+    }
+  }
+
+  const handleQuickModelChange = async (model: string) => {
+    if (!model || isStreaming) return
+    try {
+      const updated = await api.updateSettings({ model })
+      setSettings(updated)
+    } catch (e) {
+      setStreamError(e instanceof Error ? e.message : '모델 변경 실패')
+    }
+  }
 
   useEffect(() => {
     ;(async () => {
@@ -308,9 +348,55 @@ export function App() {
             </h1>
           </div>
           <div className="flex items-center gap-2 text-xs text-zinc-400">
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-zinc-800 font-mono text-[11px] text-zinc-300">
-              {settings.model}
-            </span>
+            {profiles.length > 0 && (
+              <select
+                value={settings.active_profile_id ?? ''}
+                disabled={isStreaming}
+                onChange={(e) => handleQuickProfileChange(e.target.value)}
+                title="프로바이더 프로필 전환"
+                className="px-2 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-200 focus:outline-none focus:border-violet-500 disabled:opacity-50"
+              >
+                {!settings.active_profile_id && <option value="">커스텀</option>}
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="inline-flex items-center gap-1 rounded-md bg-zinc-900 border border-zinc-800 px-1.5 py-0.5">
+              {availableModels.length > 0 ? (
+                <select
+                  value={settings.model}
+                  disabled={isStreaming}
+                  onChange={(e) => handleQuickModelChange(e.target.value)}
+                  title="모델 전환"
+                  className="bg-transparent font-mono text-[11px] text-zinc-200 focus:outline-none py-0.5 pr-1 disabled:opacity-50"
+                >
+                  {!availableModels.includes(settings.model) && (
+                    <option value={settings.model}>{settings.model}</option>
+                  )}
+                  {availableModels.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="font-mono text-[11px] text-zinc-300 px-1 py-0.5">
+                  {settings.model}
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={loadingHeaderModels || isStreaming}
+                onClick={loadHeaderModels}
+                title="사용 가능한 모델 목록 불러오기"
+                className="p-0.5 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 disabled:opacity-40 cursor-pointer"
+              >
+                <RefreshCw className={`w-3 h-3 ${loadingHeaderModels ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
             <span className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-900 border border-zinc-800 text-[11px]">
               <ShieldCheck className="w-3.5 h-3.5 text-amber-400" />
               {settings.approval_mode === 'risky_only'
@@ -447,12 +533,14 @@ export function App() {
       <SettingsModal
         open={settingsOpen}
         settings={settings}
+        profiles={profiles}
         tools={tools}
         onClose={() => setSettingsOpen(false)}
         onSaved={(updated) => {
           setSettings(updated)
           refreshMetadata()
         }}
+        onProfilesChanged={refreshMetadata}
       />
 
       <McpModal

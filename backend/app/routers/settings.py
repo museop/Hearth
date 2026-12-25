@@ -1,9 +1,19 @@
 from __future__ import annotations
 
+import sqlite3
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.llm.client import OpenAICompatClient
-from app.schemas import Settings, SettingsUpdate, ToolInfo
+from app.schemas import (
+    ActivateProfileRequest,
+    ProviderProfileCreate,
+    ProviderProfileResponse,
+    ProviderProfileUpdate,
+    Settings,
+    SettingsUpdate,
+    ToolInfo,
+)
 from app.state import AppContext, get_ctx
 
 router = APIRouter(prefix="/api", tags=["settings"])
@@ -17,6 +27,61 @@ def get_settings(ctx: AppContext = Depends(get_ctx)) -> Settings:
 @router.put("/settings", response_model=Settings)
 def update_settings(payload: SettingsUpdate, ctx: AppContext = Depends(get_ctx)) -> Settings:
     return ctx.db.update_settings(payload)
+
+
+@router.get("/profiles", response_model=list[ProviderProfileResponse])
+def list_profiles(ctx: AppContext = Depends(get_ctx)) -> list[ProviderProfileResponse]:
+    return ctx.db.list_profiles()
+
+
+@router.post("/profiles", response_model=ProviderProfileResponse, status_code=201)
+def create_profile(
+    payload: ProviderProfileCreate,
+    ctx: AppContext = Depends(get_ctx),
+) -> ProviderProfileResponse:
+    try:
+        return ctx.db.create_profile(payload)
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Provider profile '{payload.name}' already exists",
+        ) from exc
+
+
+@router.put("/profiles/{profile_id}", response_model=ProviderProfileResponse)
+def update_profile(
+    profile_id: str,
+    payload: ProviderProfileUpdate,
+    ctx: AppContext = Depends(get_ctx),
+) -> ProviderProfileResponse:
+    try:
+        updated = ctx.db.update_profile(profile_id, payload)
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(status_code=409, detail="Profile name already exists") from exc
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Provider profile not found")
+    return updated
+
+
+@router.delete("/profiles/{profile_id}", status_code=204)
+def delete_profile(profile_id: str, ctx: AppContext = Depends(get_ctx)) -> None:
+    if not ctx.db.delete_profile(profile_id):
+        raise HTTPException(status_code=404, detail="Provider profile not found")
+
+
+@router.post("/profiles/{profile_id}/activate", response_model=Settings)
+def activate_profile(
+    profile_id: str,
+    payload: ActivateProfileRequest | None = None,
+    ctx: AppContext = Depends(get_ctx),
+) -> Settings:
+    updated = ctx.db.activate_profile(
+        profile_id,
+        model_override=payload.model if payload else None,
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Provider profile not found")
+    return updated
 
 
 @router.get("/models")

@@ -12,6 +12,7 @@ class Settings(BaseModel):
     base_url: str = "http://127.0.0.1:11434/v1"
     api_key: str = "ollama"
     model: str = "qwen3:8b"
+    active_profile_id: str | None = None
     system_prompt: str = ""
     workspace_dir: str = ""
     approval_mode: ApprovalMode = "risky_only"
@@ -23,11 +24,39 @@ class SettingsUpdate(BaseModel):
     base_url: str | None = None
     api_key: str | None = None
     model: str | None = None
+    active_profile_id: str | None = None
     system_prompt: str | None = None
     workspace_dir: str | None = None
     approval_mode: ApprovalMode | None = None
     max_steps: int | None = Field(default=None, ge=1, le=50)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+
+
+class ProviderProfileCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    base_url: str = Field(min_length=1)
+    api_key: str = ""
+    default_model: str = Field(min_length=1)
+
+
+class ProviderProfileUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    base_url: str | None = Field(default=None, min_length=1)
+    api_key: str | None = None
+    default_model: str | None = Field(default=None, min_length=1)
+
+
+class ProviderProfileResponse(BaseModel):
+    id: str
+    name: str
+    base_url: str
+    api_key: str
+    default_model: str
+    created_at: str
+
+
+class ActivateProfileRequest(BaseModel):
+    model: str | None = None
 
 
 class SessionCreate(BaseModel):
