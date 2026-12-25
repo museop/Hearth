@@ -113,6 +113,7 @@ class ChatRequest(BaseModel):
 class ApprovalDecision(BaseModel):
     approved: bool
     reason: str = ""
+    allow_for_session: bool = False
 
 
 class McpServerCreate(BaseModel):

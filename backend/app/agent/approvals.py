@@ -10,6 +10,16 @@ class ApprovalManager:
     def __init__(self) -> None:
         self._pending: dict[str, asyncio.Future[ApprovalDecision]] = {}
         self._by_session: dict[str, set[str]] = {}
+        self._session_allowed: dict[str, set[str]] = {}
+
+    def allow_tool_for_session(self, session_id: str, tool_name: str) -> None:
+        self._session_allowed.setdefault(session_id, set()).add(tool_name)
+
+    def is_tool_allowed_for_session(self, session_id: str, tool_name: str) -> bool:
+        return tool_name in self._session_allowed.get(session_id, set())
+
+    def clear_session_allowed(self, session_id: str) -> None:
+        self._session_allowed.pop(session_id, None)
 
     def create(self, session_id: str) -> tuple[str, asyncio.Future[ApprovalDecision]]:
         loop = asyncio.get_running_loop()

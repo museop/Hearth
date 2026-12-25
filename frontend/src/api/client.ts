@@ -58,10 +58,10 @@ export const api = {
     jsonRequest<{ stopped: boolean }>(`/api/sessions/${sessionId}/stop`, {
       method: 'POST',
     }),
-  resolveApproval: (approvalId: string, approved: boolean, reason = '') =>
+  resolveApproval: (approvalId: string, approved: boolean, reason = '', allowForSession = false) =>
     jsonRequest<{ resolved: boolean }>(`/api/approvals/${approvalId}`, {
       method: 'POST',
-      body: JSON.stringify({ approved, reason }),
+      body: JSON.stringify({ approved, reason, allow_for_session: allowForSession }),
     }),
 
   // Settings & Models & Tools

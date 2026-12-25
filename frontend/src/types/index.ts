@@ -91,6 +91,7 @@ export interface PendingApproval {
   tool_call_id: string
   tool_name: string
   arguments: Record<string, unknown>
+  diff_preview?: string | null
 }
 
 export interface StreamingDraft {

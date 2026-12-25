@@ -40,6 +40,7 @@ def rename_session(
 @router.delete("/{session_id}", status_code=204)
 def delete_session(session_id: str, ctx: AppContext = Depends(get_ctx)) -> None:
     ctx.agent.stop_session(session_id)
+    ctx.approvals.clear_session_allowed(session_id)
     if not ctx.db.delete_session(session_id):
         raise HTTPException(status_code=404, detail="Session not found")
 
