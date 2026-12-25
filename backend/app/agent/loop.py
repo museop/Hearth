@@ -8,6 +8,7 @@ from app.agent.approvals import ApprovalManager
 from app.db import Database
 from app.llm.client import OpenAICompatClient
 from app.schemas import ApprovalDecision, CompactResponse, MessageResponse, Settings
+from app.tools.local import preview_file_diff
 from app.tools.registry import ToolRegistry
 
 ClientFactory = Callable[[Settings], OpenAICompatClient]
@@ -234,8 +235,11 @@ class AgentRunner:
                     tc_name = tc["name"]
                     tc_args = tc["arguments"] if isinstance(tc["arguments"], dict) else {}
 
-                    if self.registry.requires_approval(tc_name, settings.approval_mode):
+                    if self.registry.requires_approval(
+                        tc_name, settings.approval_mode
+                    ) and not self.approvals.is_tool_allowed_for_session(session_id, tc_name):
                         approval_id, future = self.approvals.create(session_id)
+                        diff_preview = preview_file_diff(tc_name, tc_args, settings.workspace_dir)
                         yield (
                             "approval_required",
                             {
@@ -243,6 +247,7 @@ class AgentRunner:
                                 "tool_call_id": tc_id,
                                 "tool_name": tc_name,
                                 "arguments": tc_args,
+                                "diff_preview": diff_preview,
                             },
                         )
                         try:
@@ -250,13 +255,18 @@ class AgentRunner:
                         finally:
                             self.approvals.cleanup(session_id, approval_id)
 
+                        if decision.approved and decision.allow_for_session:
+                            self.approvals.allow_tool_for_session(session_id, tc_name)
+
                         yield (
                             "approval_resolved",
                             {
                                 "approval_id": approval_id,
                                 "tool_call_id": tc_id,
+                                "tool_name": tc_name,
                                 "approved": decision.approved,
                                 "reason": decision.reason,
+                                "allow_for_session": bool(decision.approved and decision.allow_for_session),
                             },
                         )
 

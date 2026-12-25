@@ -12,7 +12,7 @@ interface MessageBubbleProps {
   toolResultsById: Map<string, Message>
   runningToolIds: Set<string>
   pendingApprovalsByToolId: Map<string, PendingApproval>
-  onApprove: (approvalId: string) => void
+  onApprove: (approvalId: string, allowForSession?: boolean) => void
   onReject: (approvalId: string, reason: string) => void
 }
 

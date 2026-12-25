@@ -18,7 +18,7 @@ interface ToolCallCardProps {
   resultMessage?: Message
   isRunning?: boolean
   pendingApproval?: PendingApproval
-  onApprove?: (approvalId: string) => void
+  onApprove?: (approvalId: string, allowForSession?: boolean) => void
   onReject?: (approvalId: string, reason: string) => void
 }
 
@@ -45,12 +45,12 @@ export function ToolCallCard({
       ? 'running'
       : resultMessage?.status ?? 'done'
 
-  const handleDecision = async (approved: boolean) => {
+  const handleDecision = async (approved: boolean, allowForSession = false) => {
     if (!pendingApproval || submitting) return
     setSubmitting(true)
     try {
       if (approved) {
-        onApprove?.(pendingApproval.approval_id)
+        onApprove?.(pendingApproval.approval_id, allowForSession)
       } else {
         onReject?.(pendingApproval.approval_id, rejectReason.trim())
       }
@@ -124,6 +124,31 @@ export function ToolCallCard({
 
           {status === 'approval' && pendingApproval && (
             <div className="pt-1 space-y-2">
+              {pendingApproval.diff_preview && (
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-amber-400/90 mb-1">
+                    Diff Preview
+                  </div>
+                  <pre className="p-2 rounded bg-zinc-950 border border-zinc-800 overflow-x-auto max-h-64 font-mono text-[11px] leading-relaxed">
+                    {pendingApproval.diff_preview.split('\n').map((line, i) => (
+                      <div
+                        key={i}
+                        className={
+                          line.startsWith('+') && !line.startsWith('+++')
+                            ? 'text-emerald-400 bg-emerald-950/30 px-1'
+                            : line.startsWith('-') && !line.startsWith('---')
+                              ? 'text-rose-400 bg-rose-950/30 px-1'
+                              : line.startsWith('@@')
+                                ? 'text-sky-400 px-1'
+                                : 'text-zinc-400 px-1'
+                        }
+                      >
+                        {line || ' '}
+                      </div>
+                    ))}
+                  </pre>
+                </div>
+              )}
               <input
                 type="text"
                 value={rejectReason}
@@ -131,11 +156,11 @@ export function ToolCallCard({
                 placeholder="거절 시 사유 (선택사항)"
                 className="w-full px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-700 text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-amber-400"
               />
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={submitting}
-                  onClick={() => handleDecision(true)}
+                  onClick={() => handleDecision(true, false)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-medium transition-colors cursor-pointer"
                 >
                   <Check className="w-3.5 h-3.5" /> 승인 후 실행
@@ -143,7 +168,15 @@ export function ToolCallCard({
                 <button
                   type="button"
                   disabled={submitting}
-                  onClick={() => handleDecision(false)}
+                  onClick={() => handleDecision(true, true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-medium transition-colors cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" /> 이 세션에서 항상 허용
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => handleDecision(false, false)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-rose-600/90 hover:bg-rose-500 disabled:opacity-50 text-white font-medium transition-colors cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" /> 거절

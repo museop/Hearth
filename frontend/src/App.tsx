@@ -254,6 +254,7 @@ export function App() {
                 tool_call_id: String(data.tool_call_id),
                 tool_name: String(data.tool_name),
                 arguments: (data.arguments as Record<string, unknown>) ?? {},
+                diff_preview: typeof data.diff_preview === 'string' ? data.diff_preview : null,
               }
               setPendingApprovals((prev) => [...prev, approval])
               break
@@ -324,8 +325,8 @@ export function App() {
     abortRef.current?.abort()
   }
 
-  const handleApprove = async (approvalId: string) => {
-    await api.resolveApproval(approvalId, true)
+  const handleApprove = async (approvalId: string, allowForSession = false) => {
+    await api.resolveApproval(approvalId, true, '', allowForSession)
   }
 
   const handleReject = async (approvalId: string, reason: string) => {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import os
 import re
 from pathlib import Path
@@ -146,6 +147,55 @@ async def edit_file(args: dict[str, Any], workspace_dir: str) -> str:
     updated = original.replace(target_text, replacement)
     file_path.write_text(updated, encoding="utf-8")
     return f"Successfully replaced {count} occurrence(s) in {file_path}."
+
+
+def preview_file_diff(
+    tool_name: str,
+    args: dict[str, Any],
+    workspace_dir: str,
+) -> str | None:
+    """Computes a unified diff preview for write_file / edit_file before approval."""
+    if tool_name not in ("write_file", "edit_file"):
+        return None
+    path_str = str(args.get("path", "")).strip()
+    if not path_str:
+        return None
+    try:
+        target = _resolve_path(path_str, workspace_dir)
+    except Exception:
+        return None
+
+    old_text = ""
+    if target.exists() and target.is_file():
+        try:
+            old_text = target.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            old_text = ""
+
+    if tool_name == "write_file":
+        new_text = str(args.get("content", ""))
+    else:
+        find_text = str(args.get("target", ""))
+        repl_text = str(args.get("replacement", ""))
+        if not find_text or find_text not in old_text:
+            return None
+        new_text = old_text.replace(find_text, repl_text)
+
+    diff_lines = list(
+        difflib.unified_diff(
+            old_text.splitlines(),
+            new_text.splitlines(),
+            fromfile=f"a/{path_str}",
+            tofile=f"b/{path_str}",
+            lineterm="",
+            n=3,
+        )
+    )
+    if not diff_lines:
+        return "(변경 사항 없음)"
+    if len(diff_lines) > 300:
+        diff_lines = diff_lines[:300] + [f"... ({len(diff_lines) - 300} more lines truncated)"]
+    return _truncate("\n".join(diff_lines), limit=12000)
 
 
 async def run_shell(args: dict[str, Any], workspace_dir: str) -> str:
