@@ -2,7 +2,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.schemas import MessageResponse, SessionCreate, SessionResponse, SessionUpdate
+from app.schemas import (
+    CompactRequest,
+    CompactResponse,
+    MessageResponse,
+    SessionCreate,
+    SessionResponse,
+    SessionUpdate,
+)
 from app.state import AppContext, get_ctx
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
@@ -42,3 +49,18 @@ def get_messages(session_id: str, ctx: AppContext = Depends(get_ctx)) -> list[Me
     if ctx.db.get_session(session_id) is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return ctx.db.list_messages(session_id)
+
+
+@router.post("/{session_id}/compact", response_model=CompactResponse)
+async def compact_session(
+    session_id: str,
+    payload: CompactRequest | None = None,
+    ctx: AppContext = Depends(get_ctx),
+) -> CompactResponse:
+    if ctx.db.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    keep_recent = payload.keep_recent if payload else 4
+    try:
+        return await ctx.agent.compact_session(session_id, keep_recent=keep_recent)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to compact session: {exc}") from exc

@@ -1,4 +1,5 @@
 import type {
+  CompactResult,
   McpServer,
   McpTransport,
   Message,
@@ -46,6 +47,11 @@ export const api = {
     jsonRequest<void>(`/api/sessions/${id}`, { method: 'DELETE' }),
   listMessages: (sessionId: string) =>
     jsonRequest<Message[]>(`/api/sessions/${sessionId}/messages`),
+  compactSession: (sessionId: string, keepRecent = 4) =>
+    jsonRequest<CompactResult>(`/api/sessions/${sessionId}/compact`, {
+      method: 'POST',
+      body: JSON.stringify({ keep_recent: keepRecent }),
+    }),
 
   // Chat controls
   stopChat: (sessionId: string) =>

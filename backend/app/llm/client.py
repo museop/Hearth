@@ -98,6 +98,7 @@ class LLMStreamEvent:
     kind: str  # "thinking" | "content" | "done"
     text: str = ""
     tool_calls: list[AssembledToolCall] = field(default_factory=list)
+    usage: dict[str, int] | None = None
 
 
 class OpenAICompatClient:
@@ -127,16 +128,34 @@ class OpenAICompatClient:
             "messages": messages,
             "temperature": temperature,
             "stream": True,
+            "stream_options": {"include_usage": True},
         }
         if tools:
             kwargs["tools"] = tools
 
-        stream = await self._client.chat.completions.create(**kwargs)
+        try:
+            stream = await self._client.chat.completions.create(**kwargs)
+        except Exception:
+            kwargs.pop("stream_options", None)
+            stream = await self._client.chat.completions.create(**kwargs)
 
         parser = ThinkStreamParser()
         tool_accum: dict[int, dict[str, str]] = {}
+        usage_data: dict[str, int] | None = None
 
         async for chunk in stream:
+            raw_usage = getattr(chunk, "usage", None)
+            if raw_usage is not None:
+                prompt_t = int(getattr(raw_usage, "prompt_tokens", 0) or 0)
+                comp_t = int(getattr(raw_usage, "completion_tokens", 0) or 0)
+                total_t = int(getattr(raw_usage, "total_tokens", 0) or (prompt_t + comp_t))
+                if total_t > 0 or prompt_t > 0:
+                    usage_data = {
+                        "prompt_tokens": prompt_t,
+                        "completion_tokens": comp_t,
+                        "total_tokens": total_t,
+                    }
+
             if not chunk.choices:
                 continue
             delta = chunk.choices[0].delta
@@ -189,4 +208,24 @@ class OpenAICompatClient:
             for _, entry in sorted(tool_accum.items())
             if entry["name"]
         ]
-        yield LLMStreamEvent(kind="done", tool_calls=assembled)
+        yield LLMStreamEvent(kind="done", tool_calls=assembled, usage=usage_data)
+
+    async def complete_text(
+        self,
+        messages: list[dict[str, Any]],
+        model: str,
+        temperature: float = 0.2,
+    ) -> str:
+        resp = await self._client.chat.completions.create(
+            model=model,
+            messages=messages,
+            temperature=temperature,
+            stream=False,
+        )
+        if not resp.choices:
+            return ""
+        content = getattr(resp.choices[0].message, "content", None) or ""
+        # Strip any inline <think> blocks from summary output
+        parser = ThinkStreamParser()
+        parts = [t for k, t in parser.feed(content) + parser.flush() if k == "content"]
+        return "".join(parts).strip()

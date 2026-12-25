@@ -54,6 +54,8 @@ class Database:
                 CREATE TABLE IF NOT EXISTS sessions (
                     id TEXT PRIMARY KEY,
                     title TEXT NOT NULL,
+                    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+                    completion_tokens INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -108,6 +110,16 @@ class Database:
                     "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
                     (key, json.dumps(value)),
                 )
+
+            # Lightweight migration for existing databases lacking token columns
+            session_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(sessions)").fetchall()
+            }
+            if "prompt_tokens" not in session_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN prompt_tokens INTEGER NOT NULL DEFAULT 0")
+            if "completion_tokens" not in session_cols:
+                conn.execute("ALTER TABLE sessions ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0")
 
             # Seed an initial profile from existing settings if none exist yet
             count = conn.execute("SELECT COUNT(*) FROM provider_profiles").fetchone()[0]
@@ -171,14 +183,16 @@ class Database:
     def list_sessions(self) -> list[SessionResponse]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT id, title, created_at, updated_at FROM sessions ORDER BY updated_at DESC"
+                "SELECT id, title, prompt_tokens, completion_tokens, created_at, updated_at "
+                "FROM sessions ORDER BY updated_at DESC"
             ).fetchall()
         return [SessionResponse(**dict(r)) for r in rows]
 
     def get_session(self, session_id: str) -> SessionResponse | None:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT id, title, created_at, updated_at FROM sessions WHERE id = ?",
+                "SELECT id, title, prompt_tokens, completion_tokens, created_at, updated_at "
+                "FROM sessions WHERE id = ?",
                 (session_id,),
             ).fetchone()
         return SessionResponse(**dict(row)) if row else None
@@ -188,10 +202,18 @@ class Database:
         session_id = str(uuid.uuid4())
         with self._connect() as conn:
             conn.execute(
-                "INSERT INTO sessions (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                "INSERT INTO sessions (id, title, prompt_tokens, completion_tokens, created_at, updated_at) "
+                "VALUES (?, ?, 0, 0, ?, ?)",
                 (session_id, title, now, now),
             )
-        return SessionResponse(id=session_id, title=title, created_at=now, updated_at=now)
+        return SessionResponse(
+            id=session_id,
+            title=title,
+            prompt_tokens=0,
+            completion_tokens=0,
+            created_at=now,
+            updated_at=now,
+        )
 
     def update_session(self, session_id: str, title: str) -> SessionResponse | None:
         now = _utc_now()
@@ -203,10 +225,23 @@ class Database:
             if cur.rowcount == 0:
                 return None
             row = conn.execute(
-                "SELECT id, title, created_at, updated_at FROM sessions WHERE id = ?",
+                "SELECT id, title, prompt_tokens, completion_tokens, created_at, updated_at "
+                "FROM sessions WHERE id = ?",
                 (session_id,),
             ).fetchone()
         return SessionResponse(**dict(row)) if row else None
+
+    def update_session_tokens(
+        self,
+        session_id: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+    ) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE sessions SET prompt_tokens = ?, completion_tokens = ?, updated_at = ? WHERE id = ?",
+                (prompt_tokens, completion_tokens, _utc_now(), session_id),
+            )
 
     def touch_session(self, session_id: str) -> None:
         with self._connect() as conn:
@@ -299,6 +334,44 @@ class Database:
             tool_name=tool_name,
             status=status,
             created_at=now,
+        )
+
+    def replace_messages_with_summary(
+        self,
+        session_id: str,
+        remove_ids: list[str],
+        summary_text: str,
+        first_created_at: str,
+    ) -> MessageResponse:
+        summary_id = str(uuid.uuid4())
+        with self._connect() as conn:
+            if remove_ids:
+                placeholders = ",".join("?" for _ in remove_ids)
+                conn.execute(
+                    f"DELETE FROM messages WHERE session_id = ? AND id IN ({placeholders})",
+                    [session_id, *remove_ids],
+                )
+            conn.execute(
+                """
+                INSERT INTO messages (
+                    id, session_id, role, content, thinking, tool_calls_json,
+                    tool_call_id, tool_name, status, created_at
+                ) VALUES (?, ?, 'system', ?, '', '[]', NULL, NULL, 'compacted', ?)
+                """,
+                (summary_id, session_id, summary_text, first_created_at),
+            )
+            conn.execute("UPDATE sessions SET updated_at = ? WHERE id = ?", (_utc_now(), session_id))
+        return MessageResponse(
+            id=summary_id,
+            session_id=session_id,
+            role="system",
+            content=summary_text,
+            thinking="",
+            tool_calls=[],
+            tool_call_id=None,
+            tool_name=None,
+            status="compacted",
+            created_at=first_created_at,
         )
 
     # ---- MCP Servers ----

@@ -70,8 +70,21 @@ class SessionUpdate(BaseModel):
 class SessionResponse(BaseModel):
     id: str
     title: str
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
     created_at: str
     updated_at: str
+
+
+class CompactRequest(BaseModel):
+    keep_recent: int = Field(default=4, ge=0, le=20)
+
+
+class CompactResponse(BaseModel):
+    summary: str
+    removed_count: int
+    remaining_count: int
+    estimated_tokens: int
 
 
 class ToolCallData(BaseModel):

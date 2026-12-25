@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import { Bot, RefreshCw, Send, ShieldCheck, Square, Sparkles } from 'lucide-react'
+import { Bot, Loader2, Minimize2, RefreshCw, Send, ShieldCheck, Square, Sparkles } from 'lucide-react'
 import { api, streamChatTurn } from './api/client'
 import { McpModal } from './components/McpModal'
 import { MessageBubble } from './components/MessageBubble'
@@ -44,6 +44,7 @@ export function App() {
 
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
+  const [compacting, setCompacting] = useState(false)
   const [draft, setDraft] = useState<StreamingDraft | null>(null)
   const [runningToolIds, setRunningToolIds] = useState<Set<string>>(new Set())
   const [pendingApprovals, setPendingApprovals] = useState<PendingApproval[]>([])
@@ -279,6 +280,18 @@ export function App() {
               }
               break
             }
+            case 'usage': {
+              const promptT = Number(data.prompt_tokens ?? 0)
+              const compT = Number(data.completion_tokens ?? 0)
+              setSessions((prev) =>
+                prev.map((s) =>
+                  s.id === sessionId
+                    ? { ...s, prompt_tokens: promptT, completion_tokens: compT }
+                    : s,
+                ),
+              )
+              break
+            }
             case 'error': {
               setStreamError(String(data.message ?? '알 수 없는 오류가 발생했습니다.'))
               break
@@ -319,6 +332,28 @@ export function App() {
     await api.resolveApproval(approvalId, false, reason)
   }
 
+  const handleCompact = async () => {
+    if (!activeSessionId || isStreaming || compacting) return
+    setCompacting(true)
+    setStreamError(null)
+    try {
+      const res = await api.compactSession(activeSessionId, 4)
+      const refreshed = await api.listMessages(activeSessionId)
+      setMessages(refreshed)
+      setSessions((prev) =>
+        prev.map((s) =>
+          s.id === activeSessionId
+            ? { ...s, prompt_tokens: res.estimated_tokens, completion_tokens: 0 }
+            : s,
+        ),
+      )
+    } catch (e) {
+      setStreamError(e instanceof Error ? e.message : '대화 압축 실패')
+    } finally {
+      setCompacting(false)
+    }
+  }
+
   const activeSession = sessions.find((s) => s.id === activeSessionId)
   const mcpConnectedCount = mcpServers.filter((s) => s.connected).length
 
@@ -348,6 +383,29 @@ export function App() {
             </h1>
           </div>
           <div className="flex items-center gap-2 text-xs text-zinc-400">
+            {activeSession && (activeSession.prompt_tokens > 0 || messages.length >= 4) && (
+              <div className="hidden md:inline-flex items-center gap-1 rounded-md bg-zinc-900 border border-zinc-800 px-2 py-0.5 text-[11px] text-zinc-400">
+                <span className="font-mono">
+                  {(activeSession.prompt_tokens + activeSession.completion_tokens).toLocaleString()} tok
+                </span>
+                {messages.length > 4 && (
+                  <button
+                    type="button"
+                    disabled={isStreaming || compacting}
+                    onClick={handleCompact}
+                    title="오래된 대화를 요약해 컨텍스트 압축"
+                    className="ml-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 disabled:opacity-40 cursor-pointer"
+                  >
+                    {compacting ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Minimize2 className="w-3 h-3" />
+                    )}
+                    압축
+                  </button>
+                )}
+              </div>
+            )}
             {profiles.length > 0 && (
               <select
                 value={settings.active_profile_id ?? ''}
