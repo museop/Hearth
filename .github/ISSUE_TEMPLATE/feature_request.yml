@@ -1,0 +1,44 @@
+name: Feature Request
+description: 새로운 기능이나 개선 사항을 제안합니다.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 배경 및 문제
+      description: 현재 어떤 불편함이나 제약이 있는지 적어주세요.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 제안 내용
+      description: 구현하고자 하는 동작이나 UI/API 변경 방향을 적어주세요.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영향 범위
+      multiple: true
+      options:
+        - backend
+        - frontend
+        - tools
+        - mcp
+        - docs
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 완료 기준
+      placeholder: |
+        - [ ] ...
+        - [ ] 테스트 및 빌드 통과
+    validations:
+      required: false
