@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+from typing import Any, Literal
+from pydantic import BaseModel, Field
+
+
+ApprovalMode = Literal["risky_only", "always", "never"]
+McpTransport = Literal["stdio", "http", "sse"]
+
+
+class Settings(BaseModel):
+    base_url: str = "http://127.0.0.1:11434/v1"
+    api_key: str = "ollama"
+    model: str = "qwen3:8b"
+    system_prompt: str = ""
+    workspace_dir: str = ""
+    approval_mode: ApprovalMode = "risky_only"
+    max_steps: int = Field(default=15, ge=1, le=50)
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+
+
+class SettingsUpdate(BaseModel):
+    base_url: str | None = None
+    api_key: str | None = None
+    model: str | None = None
+    system_prompt: str | None = None
+    workspace_dir: str | None = None
+    approval_mode: ApprovalMode | None = None
+    max_steps: int | None = Field(default=None, ge=1, le=50)
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+
+
+class SessionCreate(BaseModel):
+    title: str = "새 대화"
+
+
+class SessionUpdate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class SessionResponse(BaseModel):
+    id: str
+    title: str
+    created_at: str
+    updated_at: str
+
+
+class ToolCallData(BaseModel):
+    id: str
+    name: str
+    arguments: dict[str, Any] | str
+
+
+class MessageResponse(BaseModel):
+    id: str
+    session_id: str
+    role: Literal["system", "user", "assistant", "tool"]
+    content: str = ""
+    thinking: str = ""
+    tool_calls: list[ToolCallData] = Field(default_factory=list)
+    tool_call_id: str | None = None
+    tool_name: str | None = None
+    status: str = "done"
+    created_at: str
+
+
+class ChatRequest(BaseModel):
+    content: str = Field(min_length=1)
+
+
+class ApprovalDecision(BaseModel):
+    approved: bool
+    reason: str = ""
+
+
+class McpServerCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+    transport: McpTransport = "stdio"
+    command: str = ""
+    args: list[str] = Field(default_factory=list)
+    env: dict[str, str] = Field(default_factory=dict)
+    url: str = ""
+    headers: dict[str, str] = Field(default_factory=dict)
+    enabled: bool = True
+
+
+class McpToolSummary(BaseModel):
+    name: str
+    original_name: str
+    description: str
+
+
+class McpServerResponse(BaseModel):
+    id: str
+    name: str
+    transport: McpTransport
+    command: str
+    args: list[str]
+    env: dict[str, str]
+    url: str
+    headers: dict[str, str]
+    enabled: bool
+    connected: bool = False
+    error: str | None = None
+    tools: list[McpToolSummary] = Field(default_factory=list)
+    created_at: str
+
+
+class ToolInfo(BaseModel):
+    name: str
+    description: str
+    risk_level: Literal["safe", "risky"]
+    source: str

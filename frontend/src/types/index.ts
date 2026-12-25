@@ -1,0 +1,81 @@
+export type ApprovalMode = 'risky_only' | 'always' | 'never'
+export type McpTransport = 'stdio' | 'http' | 'sse'
+
+export interface Settings {
+  base_url: string
+  api_key: string
+  model: string
+  system_prompt: string
+  workspace_dir: string
+  approval_mode: ApprovalMode
+  max_steps: number
+  temperature: number
+}
+
+export interface Session {
+  id: string
+  title: string
+  created_at: string
+  updated_at: string
+}
+
+export interface ToolCallData {
+  id: string
+  name: string
+  arguments: Record<string, unknown> | string
+}
+
+export interface Message {
+  id: string
+  session_id: string
+  role: 'system' | 'user' | 'assistant' | 'tool'
+  content: string
+  thinking: string
+  tool_calls: ToolCallData[]
+  tool_call_id?: string | null
+  tool_name?: string | null
+  status: string
+  created_at: string
+}
+
+export interface McpToolSummary {
+  name: string
+  original_name: string
+  description: string
+}
+
+export interface McpServer {
+  id: string
+  name: string
+  transport: McpTransport
+  command: string
+  args: string[]
+  env: Record<string, string>
+  url: string
+  headers: Record<string, string>
+  enabled: boolean
+  connected: boolean
+  error?: string | null
+  tools: McpToolSummary[]
+  created_at: string
+}
+
+export interface ToolInfo {
+  name: string
+  description: string
+  risk_level: 'safe' | 'risky'
+  source: string
+}
+
+export interface PendingApproval {
+  approval_id: string
+  tool_call_id: string
+  tool_name: string
+  arguments: Record<string, unknown>
+}
+
+export interface StreamingDraft {
+  thinking: string
+  content: string
+  isThinking: boolean
+}

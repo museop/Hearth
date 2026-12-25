@@ -1,0 +1,149 @@
+import type {
+  McpServer,
+  McpTransport,
+  Message,
+  Session,
+  Settings,
+  ToolInfo,
+} from '../types'
+
+async function jsonRequest<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    ...init,
+  })
+  if (!res.ok) {
+    let detail = `${res.status} ${res.statusText}`
+    try {
+      const body = await res.json()
+      if (body?.detail) detail = String(body.detail)
+    } catch {
+      // ignore json parse error
+    }
+    throw new Error(detail)
+  }
+  if (res.status === 204) {
+    return undefined as T
+  }
+  return res.json() as Promise<T>
+}
+
+export const api = {
+  // Sessions
+  listSessions: () => jsonRequest<Session[]>('/api/sessions'),
+  createSession: (title = '새 대화') =>
+    jsonRequest<Session>('/api/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ title }),
+    }),
+  renameSession: (id: string, title: string) =>
+    jsonRequest<Session>(`/api/sessions/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    }),
+  deleteSession: (id: string) =>
+    jsonRequest<void>(`/api/sessions/${id}`, { method: 'DELETE' }),
+  listMessages: (sessionId: string) =>
+    jsonRequest<Message[]>(`/api/sessions/${sessionId}/messages`),
+
+  // Chat controls
+  stopChat: (sessionId: string) =>
+    jsonRequest<{ stopped: boolean }>(`/api/sessions/${sessionId}/stop`, {
+      method: 'POST',
+    }),
+  resolveApproval: (approvalId: string, approved: boolean, reason = '') =>
+    jsonRequest<{ resolved: boolean }>(`/api/approvals/${approvalId}`, {
+      method: 'POST',
+      body: JSON.stringify({ approved, reason }),
+    }),
+
+  // Settings & Models & Tools
+  getSettings: () => jsonRequest<Settings>('/api/settings'),
+  updateSettings: (patch: Partial<Settings>) =>
+    jsonRequest<Settings>('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+  listModels: (baseUrl?: string, apiKey?: string) => {
+    const params = new URLSearchParams()
+    if (baseUrl) params.set('base_url', baseUrl)
+    if (apiKey) params.set('api_key', apiKey)
+    const qs = params.toString()
+    return jsonRequest<{ models: string[] }>(`/api/models${qs ? `?${qs}` : ''}`)
+  },
+  listTools: () => jsonRequest<ToolInfo[]>('/api/tools'),
+
+  // MCP
+  listMcpServers: () => jsonRequest<McpServer[]>('/api/mcp/servers'),
+  addMcpServer: (payload: {
+    name: string
+    transport: McpTransport
+    command?: string
+    args?: string[]
+    env?: Record<string, string>
+    url?: string
+    headers?: Record<string, string>
+    enabled?: boolean
+  }) =>
+    jsonRequest<McpServer>('/api/mcp/servers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteMcpServer: (id: string) =>
+    jsonRequest<void>(`/api/mcp/servers/${id}`, { method: 'DELETE' }),
+  reconnectMcpServer: (id: string) =>
+    jsonRequest<McpServer>(`/api/mcp/servers/${id}/reconnect`, {
+      method: 'POST',
+    }),
+}
+
+export async function streamChatTurn(
+  sessionId: string,
+  content: string,
+  onEvent: (event: string, data: Record<string, unknown>) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`/api/sessions/${sessionId}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content }),
+    signal,
+  })
+  if (!res.ok || !res.body) {
+    throw new Error(`Chat stream failed: ${res.status} ${res.statusText}`)
+  }
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+
+    const frames = buffer.split('\n\n')
+    buffer = frames.pop() ?? ''
+
+    for (const frame of frames) {
+      let eventName = 'message'
+      const dataLines: string[] = []
+      for (const rawLine of frame.split('\n')) {
+        const line = rawLine.trimEnd()
+        if (line.startsWith('event:')) {
+          eventName = line.slice(6).trim()
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trim())
+        }
+      }
+      if (dataLines.length > 0) {
+        try {
+          const parsed = JSON.parse(dataLines.join('\n')) as Record<string, unknown>
+          onEvent(eventName, parsed)
+        } catch {
+          // ignore malformed SSE chunk
+        }
+      }
+    }
+  }
+}

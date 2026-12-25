@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+MAX_OUTPUT_CHARS = 16000
+IGNORED_DIRS = {".git", "node_modules", ".venv", "__pycache__", "dist", ".pytest_cache"}
+
+
+def _resolve_path(raw_path: str, workspace_dir: str) -> Path:
+    base = Path(workspace_dir).expanduser().resolve()
+    expanded = Path(raw_path).expanduser()
+    if expanded.is_absolute():
+        return expanded.resolve()
+    return (base / expanded).resolve()
+
+
+def _truncate(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
+    if len(text) <= limit:
+        return text
+    return text[:limit] + f"\n\n... [truncated {len(text) - limit} chars]"
+
+
+async def read_file(args: dict[str, Any], workspace_dir: str) -> str:
+    path_str = str(args.get("path", "")).strip()
+    if not path_str:
+        return "Error: 'path' is required."
+    target = _resolve_path(path_str, workspace_dir)
+    if not target.exists():
+        return f"Error: File not found: {target}"
+    if target.is_dir():
+        return f"Error: Path is a directory, not a file: {target}"
+
+    text = target.read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+    start_line = int(args.get("start_line") or 1)
+    end_line = int(args.get("end_line") or len(lines))
+    start_idx = max(0, start_line - 1)
+    end_idx = min(len(lines), end_line)
+
+    numbered = [f"{i + 1}: {lines[i]}" for i in range(start_idx, end_idx)]
+    header = f"File: {target} (lines {start_idx + 1}-{end_idx} of {len(lines)})\n"
+    return _truncate(header + "\n".join(numbered))
+
+
+async def list_directory(args: dict[str, Any], workspace_dir: str) -> str:
+    path_str = str(args.get("path", ".")).strip() or "."
+    max_depth = max(1, min(int(args.get("max_depth", 2)), 4))
+    root = _resolve_path(path_str, workspace_dir)
+    if not root.exists():
+        return f"Error: Directory not found: {root}"
+    if not root.is_dir():
+        return f"Error: Not a directory: {root}"
+
+    lines: list[str] = [f"Directory: {root}"]
+
+    def walk(current: Path, depth: int, prefix: str) -> None:
+        if depth > max_depth or len(lines) > 300:
+            return
+        try:
+            entries = sorted(current.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower()))
+        except PermissionError:
+            lines.append(f"{prefix}[permission denied]")
+            return
+        for entry in entries:
+            if entry.name in IGNORED_DIRS:
+                continue
+            marker = "/" if entry.is_dir() else ""
+            lines.append(f"{prefix}{entry.name}{marker}")
+            if entry.is_dir() and depth < max_depth:
+                walk(entry, depth + 1, prefix + "  ")
+            if len(lines) > 300:
+                lines.append("... [listing truncated]")
+                return
+
+    walk(root, 1, "  ")
+    return "\n".join(lines)
+
+
+async def search_files(args: dict[str, Any], workspace_dir: str) -> str:
+    pattern = str(args.get("pattern", "")).strip()
+    if not pattern:
+        return "Error: 'pattern' is required."
+    path_str = str(args.get("path", ".")).strip() or "."
+    root = _resolve_path(path_str, workspace_dir)
+    if not root.exists():
+        return f"Error: Path not found: {root}"
+
+    try:
+        regex = re.compile(pattern, re.IGNORECASE)
+    except re.error:
+        regex = re.compile(re.escape(pattern), re.IGNORECASE)
+
+    matches: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS]
+        for fname in filenames:
+            fpath = Path(dirpath) / fname
+            try:
+                if fpath.stat().st_size > 1_000_000:
+                    continue
+                content = fpath.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            for idx, line in enumerate(content.splitlines(), start=1):
+                if regex.search(line):
+                    rel = fpath.relative_to(root)
+                    matches.append(f"{rel}:{idx}: {line.strip()[:200]}")
+                    if len(matches) >= 80:
+                        matches.append("... [results truncated at 80 matches]")
+                        return "\n".join(matches)
+
+    if not matches:
+        return f"No matches found for '{pattern}' in {root}."
+    return "\n".join(matches)
+
+
+async def write_file(args: dict[str, Any], workspace_dir: str) -> str:
+    path_str = str(args.get("path", "")).strip()
+    if not path_str:
+        return "Error: 'path' is required."
+    content = str(args.get("content", ""))
+    target = _resolve_path(path_str, workspace_dir)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    return f"Successfully wrote {len(content)} chars to {target}."
+
+
+async def edit_file(args: dict[str, Any], workspace_dir: str) -> str:
+    path_str = str(args.get("path", "")).strip()
+    target_text = str(args.get("target", ""))
+    replacement = str(args.get("replacement", ""))
+    if not path_str or not target_text:
+        return "Error: 'path' and 'target' are required."
+    file_path = _resolve_path(path_str, workspace_dir)
+    if not file_path.exists():
+        return f"Error: File not found: {file_path}"
+
+    original = file_path.read_text(encoding="utf-8")
+    count = original.count(target_text)
+    if count == 0:
+        return f"Error: Target text not found in {file_path}."
+    updated = original.replace(target_text, replacement)
+    file_path.write_text(updated, encoding="utf-8")
+    return f"Successfully replaced {count} occurrence(s) in {file_path}."
+
+
+async def run_shell(args: dict[str, Any], workspace_dir: str) -> str:
+    command = str(args.get("command", "")).strip()
+    if not command:
+        return "Error: 'command' is required."
+    cwd_arg = args.get("cwd")
+    cwd = _resolve_path(str(cwd_arg), workspace_dir) if cwd_arg else Path(workspace_dir).expanduser().resolve()
+    timeout = max(1, min(int(args.get("timeout", 30)), 120))
+
+    proc = await asyncio.create_subprocess_shell(
+        command,
+        cwd=str(cwd),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.communicate()
+        return f"Error: Command timed out after {timeout}s."
+
+    stdout = stdout_b.decode("utf-8", errors="replace").strip()
+    stderr = stderr_b.decode("utf-8", errors="replace").strip()
+    parts = [f"Exit code: {proc.returncode}"]
+    if stdout:
+        parts.append(f"STDOUT:\n{stdout}")
+    if stderr:
+        parts.append(f"STDERR:\n{stderr}")
+    return _truncate("\n\n".join(parts))
