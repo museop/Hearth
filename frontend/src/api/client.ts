@@ -52,6 +52,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ keep_recent: keepRecent }),
     }),
+  truncateMessages: (sessionId: string, messageId: string, inclusive = true) =>
+    jsonRequest<Message[]>(`/api/sessions/${sessionId}/truncate`, {
+      method: 'POST',
+      body: JSON.stringify({ message_id: messageId, inclusive }),
+    }),
 
   // Chat controls
   stopChat: (sessionId: string) =>
@@ -135,18 +140,10 @@ export const api = {
     }),
 }
 
-export async function streamChatTurn(
-  sessionId: string,
-  content: string,
+async function consumeSseResponse(
+  res: Response,
   onEvent: (event: string, data: Record<string, unknown>) => void,
-  signal?: AbortSignal,
 ): Promise<void> {
-  const res = await fetch(`/api/sessions/${sessionId}/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content }),
-    signal,
-  })
   if (!res.ok || !res.body) {
     throw new Error(`Chat stream failed: ${res.status} ${res.statusText}`)
   }
@@ -184,4 +181,31 @@ export async function streamChatTurn(
       }
     }
   }
+}
+
+export async function streamChatTurn(
+  sessionId: string,
+  content: string,
+  onEvent: (event: string, data: Record<string, unknown>) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`/api/sessions/${sessionId}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content }),
+    signal,
+  })
+  await consumeSseResponse(res, onEvent)
+}
+
+export async function streamRegenerateTurn(
+  sessionId: string,
+  onEvent: (event: string, data: Record<string, unknown>) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`/api/sessions/${sessionId}/regenerate`, {
+    method: 'POST',
+    signal,
+  })
+  await consumeSseResponse(res, onEvent)
 }

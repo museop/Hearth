@@ -374,6 +374,27 @@ class Database:
             created_at=first_created_at,
         )
 
+    def delete_messages_from(
+        self,
+        session_id: str,
+        message_id: str,
+        inclusive: bool = True,
+    ) -> int:
+        op = ">=" if inclusive else ">"
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT rowid FROM messages WHERE session_id = ? AND id = ?",
+                (session_id, message_id),
+            ).fetchone()
+            if row is None:
+                return -1
+            cur = conn.execute(
+                f"DELETE FROM messages WHERE session_id = ? AND rowid {op} ?",
+                (session_id, row["rowid"]),
+            )
+            conn.execute("UPDATE sessions SET updated_at = ? WHERE id = ?", (_utc_now(), session_id))
+        return cur.rowcount
+
     # ---- MCP Servers ----
     def list_mcp_servers(self) -> list[dict[str, Any]]:
         with self._connect() as conn:

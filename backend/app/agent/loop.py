@@ -107,30 +107,54 @@ class AgentRunner:
         session_id: str,
         user_content: str,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        session = self.db.get_session(session_id)
+        if session is None:
+            yield ("error", {"message": "Session not found."})
+            return
+
+        existing_messages = self.db.list_messages(session_id)
+        user_msg = self.db.add_message(session_id=session_id, role="user", content=user_content)
+        yield ("user_message", {"message": user_msg.model_dump()})
+
+        # Auto-title new sessions from the first user prompt
+        if not existing_messages and session.title in ("새 대화", "New Chat", ""):
+            short_title = " ".join(user_content.strip().split())[:42]
+            if len(user_content.strip()) > 42:
+                short_title += "…"
+            updated = self.db.update_session(session_id, short_title or "새 대화")
+            if updated:
+                yield ("session_updated", {"session": updated.model_dump()})
+
+        async for event in self._run_assistant_loop(session_id):
+            yield event
+
+    async def regenerate_turn(
+        self,
+        session_id: str,
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+        if self.db.get_session(session_id) is None:
+            yield ("error", {"message": "Session not found."})
+            return
+
+        history = self.db.list_messages(session_id)
+        last_user = next((m for m in reversed(history) if m.role == "user"), None)
+        if last_user is None:
+            yield ("error", {"message": "No user message found to regenerate from."})
+            return
+
+        self.db.delete_messages_from(session_id, last_user.id, inclusive=False)
+        async for event in self._run_assistant_loop(session_id):
+            yield event
+
+    async def _run_assistant_loop(
+        self,
+        session_id: str,
+    ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         cancel_event = asyncio.Event()
         self._cancel_events[session_id] = cancel_event
 
         try:
-            session = self.db.get_session(session_id)
-            if session is None:
-                yield ("error", {"message": "Session not found."})
-                return
-
             settings = self.db.get_settings()
-            existing_messages = self.db.list_messages(session_id)
-
-            user_msg = self.db.add_message(session_id=session_id, role="user", content=user_content)
-            yield ("user_message", {"message": user_msg.model_dump()})
-
-            # Auto-title new sessions from the first user prompt
-            if not existing_messages and session.title in ("새 대화", "New Chat", ""):
-                short_title = " ".join(user_content.strip().split())[:42]
-                if len(user_content.strip()) > 42:
-                    short_title += "…"
-                updated = self.db.update_session(session_id, short_title or "새 대화")
-                if updated:
-                    yield ("session_updated", {"session": updated.model_dump()})
-
             client = self._client_factory(settings)
             openai_tools = self.registry.to_openai_tools()
 
