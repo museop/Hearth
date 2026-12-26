@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.agent.loop import ClientFactory
-from app.routers import chat, mcp, sessions, settings
+from app.routers import chat, mcp, ollama, sessions, settings
 from app.state import build_context
 
 
@@ -40,6 +40,7 @@ def create_app(
     app.include_router(chat.router)
     app.include_router(settings.router)
     app.include_router(mcp.router)
+    app.include_router(ollama.router)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
