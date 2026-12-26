@@ -26,7 +26,8 @@ async def test_mcp_server_crud_with_env_and_headers(tmp_path: Path) -> None:
         )
         assert r1.status_code == 201
         srv = r1.json()
-        assert srv["env"] == {"GITHUB_TOKEN": "ghp_secret"}
+        assert "••••" in srv["env"]["GITHUB_TOKEN"]
+        assert app.state.ctx.db.get_mcp_server(srv["id"])["env"] == {"GITHUB_TOKEN": "ghp_secret"}
         assert srv["enabled"] is False
         assert srv["connected"] is False
 
@@ -44,7 +45,10 @@ async def test_mcp_server_crud_with_env_and_headers(tmp_path: Path) -> None:
         upd = r_upd.json()
         assert upd["transport"] == "http"
         assert upd["url"] == "http://127.0.0.1:9999/mcp"
-        assert upd["headers"] == {"Authorization": "Bearer test-token"}
+        assert "••••" in upd["headers"]["Authorization"]
+        assert app.state.ctx.db.get_mcp_server(srv["id"])["headers"] == {
+            "Authorization": "Bearer test-token"
+        }
 
         # Duplicate name check
         r_second = await client.post(

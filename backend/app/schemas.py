@@ -11,6 +11,7 @@ McpTransport = Literal["stdio", "http", "sse"]
 class Settings(BaseModel):
     base_url: str = "http://127.0.0.1:11434/v1"
     api_key: str = "ollama"
+    has_api_key: bool = True
     model: str = "qwen3:8b"
     active_profile_id: str | None = None
     system_prompt: str = ""
@@ -57,6 +58,7 @@ class ProviderProfileResponse(BaseModel):
     name: str
     base_url: str
     api_key: str
+    has_api_key: bool = True
     default_model: str
     created_at: str
 

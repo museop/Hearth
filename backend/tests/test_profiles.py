@@ -58,7 +58,8 @@ async def test_provider_profiles_crud_and_activate(tmp_path: Path) -> None:
         active_settings = act_resp.json()
         assert active_settings["active_profile_id"] == openai_profile["id"]
         assert active_settings["base_url"] == "https://api.openai.com/v1"
-        assert active_settings["api_key"] == "sk-test-123"
+        assert "••••" in active_settings["api_key"]
+        assert app.state.ctx.db.get_settings().api_key == "sk-test-123"
         assert active_settings["model"] == "gpt-4o"
 
         # 4. Updating active profile syncs active settings
