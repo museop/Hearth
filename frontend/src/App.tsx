@@ -79,6 +79,7 @@ export function App() {
   const [compacting, setCompacting] = useState(false)
   const [draft, setDraft] = useState<StreamingDraft | null>(null)
   const [runningToolIds, setRunningToolIds] = useState<Set<string>>(new Set())
+  const [liveToolOutputs, setLiveToolOutputs] = useState<Record<string, string>>({})
   const [pendingApprovals, setPendingApprovals] = useState<PendingApproval[]>([])
   const [checkpoints, setCheckpoints] = useState<FileCheckpoint[]>([])
   const [sessionBusyRemote, setSessionBusyRemote] = useState(false)
@@ -300,6 +301,7 @@ export function App() {
     setIsStreaming(true)
     setDraft(null)
     setRunningToolIds(new Set())
+    setLiveToolOutputs({})
     setPendingApprovals([])
 
     const controller = new AbortController()
@@ -365,6 +367,16 @@ export function App() {
           case 'tool_start': {
             const tcId = String(data.tool_call_id)
             setRunningToolIds((prev) => new Set(prev).add(tcId))
+            setLiveToolOutputs((prev) => ({ ...prev, [tcId]: '' }))
+            break
+          }
+          case 'tool_output_delta': {
+            const tcId = String(data.tool_call_id)
+            const chunk = String(data.chunk ?? '')
+            setLiveToolOutputs((prev) => ({
+              ...prev,
+              [tcId]: ((prev[tcId] ?? '') + chunk).slice(-16000),
+            }))
             break
           }
           case 'tool_result': {
@@ -374,6 +386,11 @@ export function App() {
               setRunningToolIds((prev) => {
                 const next = new Set(prev)
                 next.delete(msg.tool_call_id!)
+                return next
+              })
+              setLiveToolOutputs((prev) => {
+                const next = { ...prev }
+                delete next[msg.tool_call_id!]
                 return next
               })
             }
@@ -412,6 +429,7 @@ export function App() {
       setIsStreaming(false)
       setDraft(null)
       setRunningToolIds(new Set())
+      setLiveToolOutputs({})
       setPendingApprovals([])
       abortRef.current = null
     }
@@ -770,6 +788,7 @@ export function App() {
                   message={msg}
                   toolResultsById={toolResultsById}
                   runningToolIds={runningToolIds}
+                  liveToolOutputs={liveToolOutputs}
                   pendingApprovalsByToolId={pendingApprovalsByToolId}
                   checkpointsByToolId={checkpointsByToolId}
                   isLastAssistant={msg.id === lastAssistantId}

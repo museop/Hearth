@@ -67,6 +67,7 @@ interface MessageBubbleProps {
   message: Message
   toolResultsById: Map<string, Message>
   runningToolIds: Set<string>
+  liveToolOutputs?: Record<string, string>
   pendingApprovalsByToolId: Map<string, PendingApproval>
   checkpointsByToolId?: Map<string, FileCheckpoint>
   isLastAssistant?: boolean
@@ -82,6 +83,7 @@ export function MessageBubble({
   message,
   toolResultsById,
   runningToolIds,
+  liveToolOutputs,
   pendingApprovalsByToolId,
   checkpointsByToolId,
   isLastAssistant = false,
@@ -253,6 +255,7 @@ export function MessageBubble({
                 toolCall={tc}
                 resultMessage={toolResultsById.get(tc.id)}
                 isRunning={runningToolIds.has(tc.id)}
+                liveOutput={liveToolOutputs?.[tc.id]}
                 pendingApproval={pendingApprovalsByToolId.get(tc.id)}
                 checkpoint={checkpointsByToolId?.get(tc.id)}
                 onApprove={onApprove}

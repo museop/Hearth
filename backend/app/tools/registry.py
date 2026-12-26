@@ -207,6 +207,7 @@ class ToolRegistry:
         workspace_dir: str,
         restrict_to_workspace: bool = False,
         disabled_tools: set[str] | None = None,
+        on_output: Callable[[str], Awaitable[None]] | None = None,
     ) -> str:
         if disabled_tools and tool_name in disabled_tools:
             return f"Error: Tool '{tool_name}' is currently disabled."
@@ -215,9 +216,12 @@ class ToolRegistry:
             return f"Error: Unknown tool '{tool_name}'."
         try:
             sig = inspect.signature(tool.handler)
+            extra_kwargs: dict[str, Any] = {}
             if "restrict_to_workspace" in sig.parameters:
-                return await tool.handler(arguments, workspace_dir, restrict_to_workspace=restrict_to_workspace)  # type: ignore[call-arg]
-            return await tool.handler(arguments, workspace_dir)
+                extra_kwargs["restrict_to_workspace"] = restrict_to_workspace
+            if "on_output" in sig.parameters and on_output is not None:
+                extra_kwargs["on_output"] = on_output
+            return await tool.handler(arguments, workspace_dir, **extra_kwargs)  # type: ignore[call-arg]
         except PermissionError as exc:
             return f"Error: {exc}"
         except Exception as exc:
