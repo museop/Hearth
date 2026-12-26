@@ -218,8 +218,9 @@ class AgentRunner:
 
         try:
             settings = self.db.get_settings()
+            disabled_tools = set(settings.disabled_tools)
             client = self._client_factory(settings)
-            openai_tools = self.registry.to_openai_tools()
+            openai_tools = self.registry.to_openai_tools(disabled_tools=disabled_tools)
 
             for step in range(1, settings.max_steps + 1):
                 if cancel_event.is_set():
@@ -407,6 +408,7 @@ class AgentRunner:
                         tc_args,
                         settings.workspace_dir,
                         restrict_to_workspace=settings.restrict_to_workspace,
+                        disabled_tools=disabled_tools,
                     )
                     status = "error" if result_text.startswith("Error:") else "done"
                     tool_msg = self.db.add_message(

@@ -107,7 +107,8 @@ async def list_models(
 
 @router.get("/tools", response_model=list[ToolInfo])
 def list_tools(ctx: AppContext = Depends(get_ctx)) -> list[ToolInfo]:
-    return ctx.registry.list_info()
+    disabled = set(ctx.db.get_settings().disabled_tools)
+    return ctx.registry.list_info(disabled_tools=disabled)
 
 
 @router.get("/presets", response_model=list[PromptPresetResponse])

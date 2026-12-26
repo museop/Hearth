@@ -17,6 +17,7 @@ class Settings(BaseModel):
     workspace_dir: str = ""
     restrict_to_workspace: bool = True
     approval_mode: ApprovalMode = "risky_only"
+    disabled_tools: list[str] = Field(default_factory=list)
     max_steps: int = Field(default=15, ge=1, le=50)
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
 
@@ -30,6 +31,7 @@ class SettingsUpdate(BaseModel):
     workspace_dir: str | None = None
     restrict_to_workspace: bool | None = None
     approval_mode: ApprovalMode | None = None
+    disabled_tools: list[str] | None = None
     max_steps: int | None = Field(default=None, ge=1, le=50)
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
 
@@ -221,3 +223,4 @@ class ToolInfo(BaseModel):
     description: str
     risk_level: Literal["safe", "risky"]
     source: str
+    enabled: bool = True

@@ -21,6 +21,7 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "workspace_dir": str(PROJECT_ROOT),
     "restrict_to_workspace": True,
     "approval_mode": "risky_only",  # risky_only | always | never
+    "disabled_tools": [],
     "max_steps": 15,
     "temperature": 0.7,
 }

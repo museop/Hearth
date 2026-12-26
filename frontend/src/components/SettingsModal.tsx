@@ -472,25 +472,55 @@ export function SettingsModal({
             />
           </div>
 
-          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-300 mb-2">
-              <Wrench className="w-3.5 h-3.5 text-sky-400" />
-              활성화된 도구 ({tools.length})
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                <Wrench className="w-3.5 h-3.5 text-sky-400" />
+                도구 활성화 ({tools.length - form.disabled_tools.filter((n) => tools.some((t) => t.name === n)).length} / {tools.length})
+              </div>
+              <div className="flex items-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, disabled_tools: [] })}
+                  className="text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                >
+                  모두 켜기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, disabled_tools: tools.map((t) => t.name) })}
+                  className="text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                >
+                  모두 끄기
+                </button>
+              </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {tools.map((t) => (
-                <span
-                  key={t.name}
-                  title={t.description}
-                  className={`px-2 py-0.5 rounded text-[11px] font-mono border ${
-                    t.risk_level === 'risky'
-                      ? 'border-amber-500/40 bg-amber-950/30 text-amber-300'
-                      : 'border-zinc-700 bg-zinc-800 text-zinc-300'
-                  }`}
-                >
-                  {t.name}
-                </span>
-              ))}
+              {tools.map((t) => {
+                const isDisabled = form.disabled_tools.includes(t.name)
+                return (
+                  <button
+                    key={t.name}
+                    type="button"
+                    title={`${t.description} (${isDisabled ? '비활성 — 클릭해 켜기' : '활성 — 클릭해 끄기'})`}
+                    onClick={() => {
+                      const next = isDisabled
+                        ? form.disabled_tools.filter((n) => n !== t.name)
+                        : [...form.disabled_tools, t.name]
+                      setForm({ ...form, disabled_tools: next })
+                    }}
+                    className={`px-2 py-0.5 rounded text-[11px] font-mono border transition-colors cursor-pointer ${
+                      isDisabled
+                        ? 'border-zinc-800 bg-zinc-950 text-zinc-600 line-through'
+                        : t.risk_level === 'risky'
+                          ? 'border-amber-500/40 bg-amber-950/30 text-amber-300'
+                          : 'border-zinc-700 bg-zinc-800 text-zinc-300'
+                    }`}
+                  >
+                    {t.name}
+                  </button>
+                )
+              })}
             </div>
           </div>
 
