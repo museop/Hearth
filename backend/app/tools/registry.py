@@ -164,6 +164,9 @@ class ToolRegistry:
         for tool in builtins:
             self._builtin[tool.name] = tool
 
+    def register_builtin(self, tool: ToolDef) -> None:
+        self._builtin[tool.name] = tool
+
     def set_mcp_tools(self, tools: list[ToolDef]) -> None:
         self._mcp = {t.name: t for t in tools}
 

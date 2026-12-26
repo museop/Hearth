@@ -16,6 +16,7 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "base_url": os.environ.get("HEARTH_BASE_URL", "http://127.0.0.1:11434/v1"),
     "api_key": os.environ.get("HEARTH_API_KEY", "ollama"),
     "model": os.environ.get("HEARTH_MODEL", "qwen3:8b"),
+    "embedding_model": os.environ.get("HEARTH_EMBEDDING_MODEL", "nomic-embed-text"),
     "active_profile_id": None,
     "system_prompt": DEFAULT_SYSTEM_PROMPT,
     "workspace_dir": str(PROJECT_ROOT),

@@ -6,6 +6,7 @@ export interface Settings {
   api_key: string
   has_api_key?: boolean
   model: string
+  embedding_model: string
   active_profile_id?: string | null
   system_prompt: string
   workspace_dir: string
@@ -157,6 +158,14 @@ export interface OllamaStatus {
   origin: string
   models: OllamaRunningModel[]
   error?: string | null
+}
+
+export interface RagStatus {
+  workspace_dir: string
+  embedding_model: string
+  file_count: number
+  chunk_count: number
+  updated_at?: string | null
 }
 
 export interface StreamingDraft {

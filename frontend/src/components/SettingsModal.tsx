@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Check, Cpu, Loader2, Plus, RefreshCw, Save, Trash2, Wrench, X } from 'lucide-react'
+import { Check, Cpu, Database, Loader2, Plus, RefreshCw, Save, Trash2, Wrench, X } from 'lucide-react'
 import { api } from '../api/client'
 import type {
   ApprovalMode,
   OllamaStatus,
   PromptPreset,
   ProviderProfile,
+  RagStatus,
   Settings,
   ToolInfo,
 } from '../types'
@@ -42,6 +43,8 @@ export function SettingsModal({
   const [loadedInstFile, setLoadedInstFile] = useState<string | null>(null)
   const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null)
   const [ollamaBusy, setOllamaBusy] = useState(false)
+  const [ragStatus, setRagStatus] = useState<RagStatus | null>(null)
+  const [ragBusy, setRagBusy] = useState(false)
 
   const [presetCmd, setPresetCmd] = useState('')
   const [presetTitle, setPresetTitle] = useState('')
@@ -68,6 +71,10 @@ export function SettingsModal({
         .getWorkspaceInstructions()
         .then((res) => setLoadedInstFile(res.filename))
         .catch(() => setLoadedInstFile(null))
+      api
+        .getRagStatus()
+        .then(setRagStatus)
+        .catch(() => setRagStatus(null))
       refreshOllama()
     }
   }, [open, settings])
@@ -217,6 +224,53 @@ export function SettingsModal({
 
         <div className="p-5 space-y-4 overflow-y-auto text-sm">
           {/* Saved provider profiles */}
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                <Database className="w-3.5 h-3.5 text-violet-400" />
+                시맨틱 검색 인덱스 (RAG)
+                {ragStatus && ragStatus.chunk_count > 0 && (
+                  <span className="text-[11px] text-zinc-500 font-normal">
+                    ({ragStatus.file_count}개 파일 / {ragStatus.chunk_count}청크)
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={ragBusy}
+                onClick={async () => {
+                  setRagBusy(true)
+                  setError(null)
+                  try {
+                    await api.updateSettings({
+                      workspace_dir: form.workspace_dir,
+                      embedding_model: form.embedding_model,
+                    })
+                    const updated = await api.indexRagWorkspace()
+                    setRagStatus(updated)
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : '인덱싱 실패')
+                  } finally {
+                    setRagBusy(false)
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-[11px] text-zinc-200 cursor-pointer"
+              >
+                {ragBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                워크스페이스 인덱싱
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="text-[11px] text-zinc-400 shrink-0">임베딩 모델</label>
+              <input
+                value={form.embedding_model}
+                onChange={(e) => setForm({ ...form, embedding_model: e.target.value })}
+                placeholder="nomic-embed-text"
+                className="flex-1 px-2.5 py-1 rounded bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-100 focus:outline-none focus:border-violet-500"
+              />
+            </div>
+          </div>
+
           <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-zinc-300">
@@ -521,6 +575,53 @@ export function SettingsModal({
               onChange={(e) => setForm({ ...form, system_prompt: e.target.value })}
               className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-100 text-xs leading-relaxed focus:outline-none focus:border-violet-500"
             />
+          </div>
+
+          <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                <Database className="w-3.5 h-3.5 text-violet-400" />
+                시맨틱 검색 인덱스 (RAG)
+                {ragStatus && ragStatus.chunk_count > 0 && (
+                  <span className="text-[11px] text-zinc-500 font-normal">
+                    ({ragStatus.file_count}개 파일 / {ragStatus.chunk_count}청크)
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={ragBusy}
+                onClick={async () => {
+                  setRagBusy(true)
+                  setError(null)
+                  try {
+                    await api.updateSettings({
+                      workspace_dir: form.workspace_dir,
+                      embedding_model: form.embedding_model,
+                    })
+                    const updated = await api.indexRagWorkspace()
+                    setRagStatus(updated)
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : '인덱싱 실패')
+                  } finally {
+                    setRagBusy(false)
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-[11px] text-zinc-200 cursor-pointer"
+              >
+                {ragBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                워크스페이스 인덱싱
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="text-[11px] text-zinc-400 shrink-0">임베딩 모델</label>
+              <input
+                value={form.embedding_model}
+                onChange={(e) => setForm({ ...form, embedding_model: e.target.value })}
+                placeholder="nomic-embed-text"
+                className="flex-1 px-2.5 py-1 rounded bg-zinc-950 border border-zinc-800 text-xs font-mono text-zinc-100 focus:outline-none focus:border-violet-500"
+              />
+            </div>
           </div>
 
           <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-2.5">

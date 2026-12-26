@@ -44,6 +44,7 @@ const INITIAL_SETTINGS: Settings = {
   base_url: 'http://127.0.0.1:11434/v1',
   api_key: 'ollama',
   model: 'qwen3:8b',
+  embedding_model: 'nomic-embed-text',
   system_prompt: '',
   workspace_dir: '',
   restrict_to_workspace: true,

@@ -130,6 +130,19 @@ class Database:
                     created_at TEXT NOT NULL,
                     FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
                 );
+
+                CREATE TABLE IF NOT EXISTS rag_chunks (
+                    id TEXT PRIMARY KEY,
+                    workspace_dir TEXT NOT NULL,
+                    file_path TEXT NOT NULL,
+                    chunk_index INTEGER NOT NULL,
+                    content TEXT NOT NULL,
+                    vector_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_rag_chunks_workspace
+                    ON rag_chunks(workspace_dir);
                 """
             )
             for key, value in DEFAULT_SETTINGS.items():
@@ -820,6 +833,66 @@ class Database:
             if row
             else None
         )
+
+    # ---- RAG Chunks ----
+    def replace_rag_chunks(
+        self,
+        workspace_dir: str,
+        chunks: list[dict[str, Any]],
+    ) -> str:
+        now = _utc_now()
+        with self._connect() as conn:
+            conn.execute("DELETE FROM rag_chunks WHERE workspace_dir = ?", (workspace_dir,))
+            for ch in chunks:
+                conn.execute(
+                    """
+                    INSERT INTO rag_chunks (
+                        id, workspace_dir, file_path, chunk_index, content, vector_json, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(uuid.uuid4()),
+                        workspace_dir,
+                        ch["file_path"],
+                        int(ch["chunk_index"]),
+                        ch["content"],
+                        json.dumps(ch["vector"]),
+                        now,
+                    ),
+                )
+        return now
+
+    def list_rag_chunks(self, workspace_dir: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT file_path, chunk_index, content, vector_json FROM rag_chunks WHERE workspace_dir = ?",
+                (workspace_dir,),
+            ).fetchall()
+        return [
+            {
+                "file_path": r["file_path"],
+                "chunk_index": r["chunk_index"],
+                "content": r["content"],
+                "vector": json.loads(r["vector_json"]),
+            }
+            for r in rows
+        ]
+
+    def get_rag_stats(self, workspace_dir: str) -> tuple[int, int, str | None]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(DISTINCT file_path) AS file_count,
+                       COUNT(*) AS chunk_count,
+                       MAX(updated_at) AS updated_at
+                FROM rag_chunks
+                WHERE workspace_dir = ?
+                """,
+                (workspace_dir,),
+            ).fetchone()
+        if row is None:
+            return 0, 0, None
+        return int(row["file_count"] or 0), int(row["chunk_count"] or 0), row["updated_at"]
 
     @staticmethod
     def _row_to_mcp(row: sqlite3.Row) -> dict[str, Any]:
