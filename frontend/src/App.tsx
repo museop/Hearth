@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   Square,
   Sparkles,
   X,
@@ -20,6 +21,7 @@ import {
 import { api, streamChatTurn, streamRegenerateTurn } from './api/client'
 import { McpModal } from './components/McpModal'
 import { MessageBubble } from './components/MessageBubble'
+import { SessionPromptModal } from './components/SessionPromptModal'
 import { SettingsModal } from './components/SettingsModal'
 import { Sidebar } from './components/Sidebar'
 import { ThinkingBlock } from './components/ThinkingBlock'
@@ -81,6 +83,7 @@ export function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [mcpOpen, setMcpOpen] = useState(false)
+  const [sessionPromptOpen, setSessionPromptOpen] = useState(false)
 
   const bottomRef = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -566,6 +569,28 @@ export function App() {
             <h1 className="text-sm font-medium text-zinc-200 truncate">
               {activeSession?.title ?? '새 대화'}
             </h1>
+            {activeSession && (
+              <button
+                type="button"
+                disabled={isStreaming}
+                onClick={() => setSessionPromptOpen(true)}
+                title={
+                  activeSession.system_prompt?.trim()
+                    ? '세션 전용 시스템 프롬프트 사용 중 — 클릭해 편집'
+                    : '세션별 시스템 프롬프트 설정'
+                }
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] transition-colors cursor-pointer shrink-0 disabled:opacity-40 ${
+                  activeSession.system_prompt?.trim()
+                    ? 'border-violet-500/50 bg-violet-950/40 text-violet-300'
+                    : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+                }`}
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                <span className="hidden md:inline">
+                  {activeSession.system_prompt?.trim() ? '전용 프롬프트' : '프롬프트'}
+                </span>
+              </button>
+            )}
             {activeSession && messages.length > 0 && (
               <div className="hidden sm:inline-flex items-center gap-1">
                 <a
@@ -954,6 +979,16 @@ export function App() {
         servers={mcpServers}
         onClose={() => setMcpOpen(false)}
         onChanged={refreshMetadata}
+      />
+
+      <SessionPromptModal
+        open={sessionPromptOpen}
+        session={activeSession ?? null}
+        globalSystemPrompt={settings.system_prompt}
+        onClose={() => setSessionPromptOpen(false)}
+        onUpdated={(updated) => {
+          setSessions((prev) => prev.map((s) => (s.id === updated.id ? updated : s)))
+        }}
       />
     </div>
   )

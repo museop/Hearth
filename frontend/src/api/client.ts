@@ -51,6 +51,11 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ title }),
     }),
+  updateSession: (id: string, patch: { title?: string; system_prompt?: string }) =>
+    jsonRequest<Session>(`/api/sessions/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
   deleteSession: (id: string) =>
     jsonRequest<void>(`/api/sessions/${id}`, { method: 'DELETE' }),
   listMessages: (sessionId: string) =>
