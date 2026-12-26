@@ -124,6 +124,20 @@ export interface FileCheckpoint {
   created_at: string
 }
 
+export interface OllamaRunningModel {
+  name: string
+  size: number
+  size_vram: number
+  expires_at: string
+}
+
+export interface OllamaStatus {
+  available: boolean
+  origin: string
+  models: OllamaRunningModel[]
+  error?: string | null
+}
+
 export interface StreamingDraft {
   thinking: string
   content: string

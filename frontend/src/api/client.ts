@@ -5,6 +5,7 @@ import type {
   McpServer,
   McpTransport,
   Message,
+  OllamaStatus,
   PendingApproval,
   PromptPreset,
   ProviderProfile,
@@ -143,6 +144,17 @@ export const api = {
     jsonRequest<{ filename: string | null; chars: number; enabled: boolean }>(
       '/api/workspace/instructions',
     ),
+  getOllamaPs: () => jsonRequest<OllamaStatus>('/api/ollama/ps'),
+  unloadOllamaModel: (model: string) =>
+    jsonRequest<{ unloaded: boolean; model: string }>('/api/ollama/unload', {
+      method: 'POST',
+      body: JSON.stringify({ model }),
+    }),
+  preloadOllamaModel: (model: string, keepAlive: string | number = -1) =>
+    jsonRequest<{ loaded: boolean; model: string }>('/api/ollama/preload', {
+      method: 'POST',
+      body: JSON.stringify({ model, keep_alive: keepAlive }),
+    }),
   listPresets: () => jsonRequest<PromptPreset[]>('/api/presets'),
   createPreset: (payload: { command: string; title: string; content: string }) =>
     jsonRequest<PromptPreset>('/api/presets', {

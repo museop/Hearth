@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react'
-import { Check, Loader2, Plus, RefreshCw, Save, Trash2, Wrench, X } from 'lucide-react'
+import { Check, Cpu, Loader2, Plus, RefreshCw, Save, Trash2, Wrench, X } from 'lucide-react'
 import { api } from '../api/client'
-import type { ApprovalMode, PromptPreset, ProviderProfile, Settings, ToolInfo } from '../types'
+import type {
+  ApprovalMode,
+  OllamaStatus,
+  PromptPreset,
+  ProviderProfile,
+  Settings,
+  ToolInfo,
+} from '../types'
 
 interface SettingsModalProps {
   open: boolean
@@ -33,10 +40,24 @@ export function SettingsModal({
   const [newProfileName, setNewProfileName] = useState('')
   const [profileBusy, setProfileBusy] = useState(false)
   const [loadedInstFile, setLoadedInstFile] = useState<string | null>(null)
+  const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null)
+  const [ollamaBusy, setOllamaBusy] = useState(false)
 
   const [presetCmd, setPresetCmd] = useState('')
   const [presetTitle, setPresetTitle] = useState('')
   const [presetContent, setPresetContent] = useState('')
+
+  const refreshOllama = async () => {
+    setOllamaBusy(true)
+    try {
+      const status = await api.getOllamaPs()
+      setOllamaStatus(status)
+    } catch {
+      setOllamaStatus(null)
+    } finally {
+      setOllamaBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (open) {
@@ -47,6 +68,7 @@ export function SettingsModal({
         .getWorkspaceInstructions()
         .then((res) => setLoadedInstFile(res.filename))
         .catch(() => setLoadedInstFile(null))
+      refreshOllama()
     }
   }, [open, settings])
 
@@ -313,6 +335,88 @@ export function SettingsModal({
               )}
             </div>
           </div>
+
+          {/* Ollama runtime status panel */}
+          {ollamaStatus?.available && (
+            <div className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+                  <Cpu className="w-3.5 h-3.5 text-emerald-400" />
+                  Ollama 런타임 ({ollamaStatus.models.length}개 로드됨)
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={ollamaBusy || !form.model.trim()}
+                    onClick={async () => {
+                      setOllamaBusy(true)
+                      try {
+                        await api.preloadOllamaModel(form.model.trim(), -1)
+                        await refreshOllama()
+                      } catch (e) {
+                        setError(e instanceof Error ? e.message : '모델 로드 실패')
+                      } finally {
+                        setOllamaBusy(false)
+                      }
+                    }}
+                    className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-[11px] text-zinc-200 cursor-pointer"
+                    title="현재 선택 모델을 메모리에 상주(-1) 로드"
+                  >
+                    상주 로드
+                  </button>
+                  <button
+                    type="button"
+                    disabled={ollamaBusy}
+                    onClick={refreshOllama}
+                    className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                    title="Ollama 상태 새로고침"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${ollamaBusy ? 'animate-spin' : ''}`} />
+                  </button>
+                </div>
+              </div>
+              {ollamaStatus.models.length === 0 ? (
+                <div className="text-[11px] text-zinc-500">
+                  현재 메모리에 로드된 모델이 없습니다.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {ollamaStatus.models.map((m) => {
+                    const gb = ((m.size_vram || m.size) / 1e9).toFixed(1)
+                    return (
+                      <div
+                        key={m.name}
+                        className="flex items-center justify-between gap-2 rounded bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-mono text-zinc-200 truncate">{m.name}</span>
+                          <span className="text-[11px] text-zinc-500">{gb} GB</span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={ollamaBusy}
+                          onClick={async () => {
+                            setOllamaBusy(true)
+                            try {
+                              await api.unloadOllamaModel(m.name)
+                              await refreshOllama()
+                            } catch (e) {
+                              setError(e instanceof Error ? e.message : '언로드 실패')
+                            } finally {
+                              setOllamaBusy(false)
+                            }
+                          }}
+                          className="px-2 py-0.5 rounded bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/30 text-[11px] text-rose-300 cursor-pointer shrink-0"
+                        >
+                          언로드
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Save current endpoint as new profile */}
           <div className="flex gap-2 items-center">

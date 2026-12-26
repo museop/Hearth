@@ -235,3 +235,26 @@ class FileCheckpointResponse(BaseModel):
     existed: bool
     reverted: bool
     created_at: str
+
+
+class OllamaRunningModel(BaseModel):
+    name: str
+    size: int = 0
+    size_vram: int = 0
+    expires_at: str = ""
+
+
+class OllamaStatusResponse(BaseModel):
+    available: bool
+    origin: str
+    models: list[OllamaRunningModel] = Field(default_factory=list)
+    error: str | None = None
+
+
+class OllamaUnloadRequest(BaseModel):
+    model: str = Field(min_length=1)
+
+
+class OllamaPreloadRequest(BaseModel):
+    model: str = Field(min_length=1)
+    keep_alive: str | int = -1
