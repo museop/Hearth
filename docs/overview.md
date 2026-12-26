@@ -41,7 +41,7 @@ my-agent/
 │   ├── vite.config.ts       # /api -> 127.0.0.1:8000 개발 프록시
 │   └── package.json
 ├── data/                    # 로컬 SQLite DB 파일 (git 추적 제외)
-├── docs/                    # Docsify 기반 GitHub Pages 문서
+├── docs/                    # VitePress 기반 GitHub Pages 문서
 ├── LICENSE                  # MIT License
 └── dev.sh                   # 백엔드(8000) + 프론트엔드(5173) 동시 실행 스크립트
 ```

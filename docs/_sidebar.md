@@ -1,5 +1,0 @@
-* [개요](README.md)
-* [아키텍처](architecture.md)
-* [REST API 및 SSE](api-and-sse.md)
-* [도구와 MCP 연동](tools-and-mcp.md)
-* [프론트엔드 구조](frontend.md)

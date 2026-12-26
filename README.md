@@ -37,11 +37,11 @@ cd backend && uv run pytest
 
 ## 문서 (GitHub Pages)
 
-`docs/` 디렉터리는 Docsify 기반으로 구성되어 있어 별도 빌드 없이 GitHub Pages로 바로 게시할 수 있습니다.
+`docs/` 디렉터리는 VitePress로 구성되어 있으며 `main` 푸시 시 GitHub Actions(`.github/workflows/pages.yml`)로 자동 배포됩니다.
 
-- 로컬 미리보기: `python3 -m http.server -d docs 4000` 실행 후 `http://127.0.0.1:4000` 접속
-- GitHub Pages 배포: 저장소 `Settings → Pages → Build and deployment`에서 `Deploy from a branch`, 브랜치 `main`, 폴더 `/docs` 선택
-- 마크다운 원본: [docs/README.md](./docs/README.md)
+- 온라인 문서: https://museop.github.io/Hearth/
+- 로컬 미리보기: `cd docs && npm install && npm run dev`
+- 마크다운 원본: [docs/overview.md](./docs/overview.md)
 
 ## 라이선스
 
