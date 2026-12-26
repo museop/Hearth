@@ -206,6 +206,31 @@ class McpToolSummary(BaseModel):
     description: str
 
 
+class McpPromptSummary(BaseModel):
+    server_id: str
+    server_name: str
+    name: str
+    description: str = ""
+    arguments: list[str] = Field(default_factory=list)
+
+
+class McpResourceSummary(BaseModel):
+    server_id: str
+    server_name: str
+    uri: str
+    name: str
+    description: str = ""
+    mime_type: str = ""
+
+
+class McpPromptRenderRequest(BaseModel):
+    arguments: dict[str, str] = Field(default_factory=dict)
+
+
+class McpResourceReadRequest(BaseModel):
+    uri: str = Field(min_length=1)
+
+
 class McpServerResponse(BaseModel):
     id: str
     name: str
@@ -219,6 +244,8 @@ class McpServerResponse(BaseModel):
     connected: bool = False
     error: str | None = None
     tools: list[McpToolSummary] = Field(default_factory=list)
+    prompts: list[McpPromptSummary] = Field(default_factory=list)
+    resources: list[McpResourceSummary] = Field(default_factory=list)
     created_at: str
 
 

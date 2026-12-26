@@ -2,6 +2,7 @@ import type {
   AttachmentData,
   CompactResult,
   FileCheckpoint,
+  McpPromptSummary,
   McpServer,
   McpTransport,
   Message,
@@ -202,6 +203,12 @@ export const api = {
   reconnectMcpServer: (id: string) =>
     jsonRequest<McpServer>(`/api/mcp/servers/${id}/reconnect`, {
       method: 'POST',
+    }),
+  listMcpPrompts: () => jsonRequest<McpPromptSummary[]>('/api/mcp/prompts'),
+  renderMcpPrompt: (serverId: string, promptName: string, args: Record<string, string> = {}) =>
+    jsonRequest<{ text: string }>(`/api/mcp/servers/${serverId}/prompts/${promptName}`, {
+      method: 'POST',
+      body: JSON.stringify({ arguments: args }),
     }),
 }
 
