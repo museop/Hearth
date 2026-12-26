@@ -114,6 +114,15 @@ export interface PendingApproval {
   diff_preview?: string | null
 }
 
+export interface FileCheckpoint {
+  tool_call_id: string
+  session_id: string
+  file_path: string
+  existed: boolean
+  reverted: boolean
+  created_at: string
+}
+
 export interface StreamingDraft {
   thinking: string
   content: string

@@ -9,7 +9,7 @@ from app.agent.approvals import ApprovalManager
 from app.db import Database
 from app.llm.client import OpenAICompatClient
 from app.schemas import ApprovalDecision, AttachmentData, CompactResponse, MessageResponse, Settings
-from app.tools.local import preview_file_diff
+from app.tools.local import capture_file_snapshot, preview_file_diff
 from app.tools.registry import ToolRegistry
 
 ClientFactory = Callable[[Settings], OpenAICompatClient]
@@ -403,6 +403,13 @@ class AgentRunner:
                         },
                     )
 
+                    snapshot = capture_file_snapshot(
+                        tc_name,
+                        tc_args,
+                        settings.workspace_dir,
+                        restrict_to_workspace=settings.restrict_to_workspace,
+                    )
+
                     result_text = await self.registry.execute(
                         tc_name,
                         tc_args,
@@ -411,6 +418,15 @@ class AgentRunner:
                         disabled_tools=disabled_tools,
                     )
                     status = "error" if result_text.startswith("Error:") else "done"
+                    if status == "done" and snapshot is not None:
+                        snap_path, snap_existed, snap_content = snapshot
+                        self.db.add_checkpoint(
+                            tool_call_id=tc_id,
+                            session_id=session_id,
+                            file_path=snap_path,
+                            existed=snap_existed,
+                            original_content=snap_content,
+                        )
                     tool_msg = self.db.add_message(
                         session_id=session_id,
                         role="tool",

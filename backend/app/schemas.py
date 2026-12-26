@@ -224,3 +224,12 @@ class ToolInfo(BaseModel):
     risk_level: Literal["safe", "risky"]
     source: str
     enabled: bool = True
+
+
+class FileCheckpointResponse(BaseModel):
+    tool_call_id: str
+    session_id: str
+    file_path: str
+    existed: bool
+    reverted: bool
+    created_at: str

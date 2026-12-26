@@ -176,6 +176,47 @@ async def edit_file(
     return f"Successfully replaced {count} occurrence(s) in {file_path}."
 
 
+def capture_file_snapshot(
+    tool_name: str,
+    args: dict[str, Any],
+    workspace_dir: str,
+    restrict_to_workspace: bool = False,
+) -> tuple[str, bool, str] | None:
+    """Captures (resolved_path, existed, original_content) before write_file / edit_file."""
+    if tool_name not in ("write_file", "edit_file"):
+        return None
+    path_str = str(args.get("path", "")).strip()
+    if not path_str:
+        return None
+    try:
+        target = _resolve_path(path_str, workspace_dir, restrict_to_workspace)
+    except Exception:
+        return None
+    if target.exists() and target.is_file():
+        try:
+            content = target.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        return (str(target), True, content)
+    return (str(target), False, "")
+
+
+def revert_file_snapshot(
+    file_path: str,
+    existed: bool,
+    original_content: str,
+    workspace_dir: str,
+    restrict_to_workspace: bool = False,
+) -> None:
+    target = _resolve_path(file_path, workspace_dir, restrict_to_workspace)
+    if existed:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(original_content, encoding="utf-8")
+    else:
+        if target.exists() and target.is_file():
+            target.unlink()
+
+
 def preview_file_diff(
     tool_name: str,
     args: dict[str, Any],

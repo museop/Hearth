@@ -27,6 +27,7 @@ import { Sidebar } from './components/Sidebar'
 import { ThinkingBlock } from './components/ThinkingBlock'
 import type {
   AttachmentData,
+  FileCheckpoint,
   McpServer,
   Message,
   PendingApproval,
@@ -79,6 +80,7 @@ export function App() {
   const [draft, setDraft] = useState<StreamingDraft | null>(null)
   const [runningToolIds, setRunningToolIds] = useState<Set<string>>(new Set())
   const [pendingApprovals, setPendingApprovals] = useState<PendingApproval[]>([])
+  const [checkpoints, setCheckpoints] = useState<FileCheckpoint[]>([])
   const [sessionBusyRemote, setSessionBusyRemote] = useState(false)
   const [streamError, setStreamError] = useState<string | null>(null)
 
@@ -207,15 +209,21 @@ export function App() {
     if (!activeSessionId) {
       setMessages([])
       setPendingApprovals([])
+      setCheckpoints([])
       setSessionBusyRemote(false)
       return
     }
     let cancelled = false
-    Promise.all([api.listMessages(activeSessionId), api.getSessionPending(activeSessionId)])
-      .then(([msgs, pending]) => {
+    Promise.all([
+      api.listMessages(activeSessionId),
+      api.getSessionPending(activeSessionId),
+      api.listCheckpoints(activeSessionId),
+    ])
+      .then(([msgs, pending, cps]) => {
         if (!cancelled) {
           setMessages(msgs)
           setPendingApprovals(pending.pending_approvals)
+          setCheckpoints(cps)
           setSessionBusyRemote(pending.running)
         }
       })
@@ -248,6 +256,14 @@ export function App() {
     }
     return map
   }, [pendingApprovals])
+
+  const checkpointsByToolId = useMemo(() => {
+    const map = new Map<string, FileCheckpoint>()
+    for (const cp of checkpoints) {
+      map.set(cp.tool_call_id, cp)
+    }
+    return map
+  }, [checkpoints])
 
   const handleNewSession = async () => {
     const created = await api.createSession('새 대화')
@@ -360,6 +376,9 @@ export function App() {
                 next.delete(msg.tool_call_id!)
                 return next
               })
+            }
+            if (msg.tool_name === 'write_file' || msg.tool_name === 'edit_file') {
+              api.listCheckpoints(sessionId).then(setCheckpoints).catch(() => {})
             }
             break
           }
@@ -479,6 +498,17 @@ export function App() {
       setTimeout(() => {
         refreshActiveSession().catch(() => {})
       }, 600)
+    }
+  }
+
+  const handleRevertCheckpoint = async (toolCallId: string) => {
+    try {
+      const updated = await api.revertCheckpoint(toolCallId)
+      setCheckpoints((prev) =>
+        prev.map((c) => (c.tool_call_id === toolCallId ? updated : c)),
+      )
+    } catch (e) {
+      setStreamError(e instanceof Error ? e.message : '파일 되돌리기 실패')
     }
   }
 
@@ -741,10 +771,12 @@ export function App() {
                   toolResultsById={toolResultsById}
                   runningToolIds={runningToolIds}
                   pendingApprovalsByToolId={pendingApprovalsByToolId}
+                  checkpointsByToolId={checkpointsByToolId}
                   isLastAssistant={msg.id === lastAssistantId}
                   disabled={isStreaming}
                   onApprove={handleApprove}
                   onReject={handleReject}
+                  onRevertCheckpoint={handleRevertCheckpoint}
                   onEditResend={handleEditResend}
                   onRegenerate={handleRegenerate}
                 />
