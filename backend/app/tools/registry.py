@@ -173,19 +173,22 @@ class ToolRegistry:
     def all_tools(self) -> list[ToolDef]:
         return [*self._builtin.values(), *self._mcp.values()]
 
-    def list_info(self) -> list[ToolInfo]:
+    def list_info(self, disabled_tools: set[str] | None = None) -> list[ToolInfo]:
+        disabled = disabled_tools or set()
         return [
             ToolInfo(
                 name=t.name,
                 description=t.description,
                 risk_level=t.risk_level,
                 source=t.source,
+                enabled=t.name not in disabled,
             )
             for t in self.all_tools()
         ]
 
-    def to_openai_tools(self) -> list[dict[str, Any]]:
-        return [t.to_openai_schema() for t in self.all_tools()]
+    def to_openai_tools(self, disabled_tools: set[str] | None = None) -> list[dict[str, Any]]:
+        disabled = disabled_tools or set()
+        return [t.to_openai_schema() for t in self.all_tools() if t.name not in disabled]
 
     def requires_approval(self, tool_name: str, mode: ApprovalMode) -> bool:
         if mode == "never":
@@ -203,7 +206,10 @@ class ToolRegistry:
         arguments: dict[str, Any],
         workspace_dir: str,
         restrict_to_workspace: bool = False,
+        disabled_tools: set[str] | None = None,
     ) -> str:
+        if disabled_tools and tool_name in disabled_tools:
+            return f"Error: Tool '{tool_name}' is currently disabled."
         tool = self.get(tool_name)
         if tool is None:
             return f"Error: Unknown tool '{tool_name}'."

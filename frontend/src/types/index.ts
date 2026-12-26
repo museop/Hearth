@@ -10,6 +10,7 @@ export interface Settings {
   workspace_dir: string
   restrict_to_workspace: boolean
   approval_mode: ApprovalMode
+  disabled_tools: string[]
   max_steps: number
   temperature: number
 }
@@ -102,6 +103,7 @@ export interface ToolInfo {
   description: string
   risk_level: 'safe' | 'risky'
   source: string
+  enabled: boolean
 }
 
 export interface PendingApproval {
