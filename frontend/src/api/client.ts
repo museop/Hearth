@@ -1,6 +1,7 @@
 import type {
   AttachmentData,
   CompactResult,
+  FileCheckpoint,
   McpServer,
   McpTransport,
   Message,
@@ -84,6 +85,12 @@ export const api = {
     jsonRequest<{ resolved: boolean }>(`/api/approvals/${approvalId}`, {
       method: 'POST',
       body: JSON.stringify({ approved, reason, allow_for_session: allowForSession }),
+    }),
+  listCheckpoints: (sessionId: string) =>
+    jsonRequest<FileCheckpoint[]>(`/api/sessions/${sessionId}/checkpoints`),
+  revertCheckpoint: (toolCallId: string) =>
+    jsonRequest<FileCheckpoint>(`/api/checkpoints/${toolCallId}/revert`, {
+      method: 'POST',
     }),
 
   // Settings & Models & Tools

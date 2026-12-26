@@ -7,19 +7,22 @@ import {
   ChevronRight,
   Loader2,
   ShieldAlert,
+  Undo2,
   Wrench,
   X,
   XCircle,
 } from 'lucide-react'
-import type { Message, PendingApproval, ToolCallData } from '../types'
+import type { FileCheckpoint, Message, PendingApproval, ToolCallData } from '../types'
 
 interface ToolCallCardProps {
   toolCall: ToolCallData
   resultMessage?: Message
   isRunning?: boolean
   pendingApproval?: PendingApproval
+  checkpoint?: FileCheckpoint
   onApprove?: (approvalId: string, allowForSession?: boolean) => void
   onReject?: (approvalId: string, reason: string) => void
+  onRevert?: (toolCallId: string) => Promise<void> | void
 }
 
 export function ToolCallCard({
@@ -27,12 +30,15 @@ export function ToolCallCard({
   resultMessage,
   isRunning = false,
   pendingApproval,
+  checkpoint,
   onApprove,
   onReject,
+  onRevert,
 }: ToolCallCardProps) {
   const [expanded, setExpanded] = useState(Boolean(pendingApproval))
   const [rejectReason, setRejectReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [reverting, setReverting] = useState(false)
 
   const formattedArgs =
     typeof toolCall.arguments === 'string'
@@ -186,8 +192,40 @@ export function ToolCallCard({
           )}
 
           {resultMessage && (
-            <div>
-              <div className="text-[11px] uppercase tracking-wider text-zinc-500 mb-1">Result</div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="text-[11px] uppercase tracking-wider text-zinc-500">Result</div>
+                {checkpoint && status === 'done' && (
+                  checkpoint.reverted ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
+                      <Undo2 className="w-3 h-3" /> 되돌림 완료
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={reverting}
+                      onClick={async () => {
+                        if (!onRevert) return
+                        setReverting(true)
+                        try {
+                          await onRevert(checkpoint.tool_call_id)
+                        } finally {
+                          setReverting(false)
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-200 disabled:opacity-50 cursor-pointer"
+                      title={checkpoint.existed ? '수정 전 원본 내용으로 복원' : '새로 생성된 파일 삭제'}
+                    >
+                      {reverting ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Undo2 className="w-3 h-3" />
+                      )}
+                      {checkpoint.existed ? '변경 되돌리기' : '파일 생성 취소'}
+                    </button>
+                  )
+                )}
+              </div>
               <pre className="p-2 rounded bg-zinc-950 border border-zinc-800/80 text-zinc-300 overflow-x-auto max-h-60 whitespace-pre-wrap font-mono text-[11px]">
                 {resultMessage.content}
               </pre>

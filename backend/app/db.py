@@ -12,6 +12,7 @@ from typing import Any, Iterator
 from app.config import DEFAULT_DB_PATH, DEFAULT_SETTINGS
 from app.schemas import (
     AttachmentData,
+    FileCheckpointResponse,
     McpServerCreate,
     McpServerUpdate,
     MessageResponse,
@@ -117,6 +118,17 @@ class Database:
                     title TEXT NOT NULL,
                     content TEXT NOT NULL,
                     created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS file_checkpoints (
+                    tool_call_id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    file_path TEXT NOT NULL,
+                    existed INTEGER NOT NULL,
+                    original_content TEXT NOT NULL DEFAULT '',
+                    reverted INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
                 );
                 """
             )
@@ -713,6 +725,101 @@ class Database:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM prompt_presets WHERE id = ?", (preset_id,))
         return cur.rowcount > 0
+
+    # ---- File Checkpoints ----
+    def add_checkpoint(
+        self,
+        tool_call_id: str,
+        session_id: str,
+        file_path: str,
+        existed: bool,
+        original_content: str,
+    ) -> FileCheckpointResponse:
+        now = _utc_now()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO file_checkpoints (
+                    tool_call_id, session_id, file_path, existed, original_content, reverted, created_at
+                ) VALUES (?, ?, ?, ?, ?, 0, ?)
+                """,
+                (tool_call_id, session_id, file_path, 1 if existed else 0, original_content, now),
+            )
+        return FileCheckpointResponse(
+            tool_call_id=tool_call_id,
+            session_id=session_id,
+            file_path=file_path,
+            existed=existed,
+            reverted=False,
+            created_at=now,
+        )
+
+    def list_checkpoints(self, session_id: str) -> list[FileCheckpointResponse]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT tool_call_id, session_id, file_path, existed, reverted, created_at
+                FROM file_checkpoints
+                WHERE session_id = ?
+                ORDER BY created_at ASC
+                """,
+                (session_id,),
+            ).fetchall()
+        return [
+            FileCheckpointResponse(
+                tool_call_id=r["tool_call_id"],
+                session_id=r["session_id"],
+                file_path=r["file_path"],
+                existed=bool(r["existed"]),
+                reverted=bool(r["reverted"]),
+                created_at=r["created_at"],
+            )
+            for r in rows
+        ]
+
+    def get_checkpoint_raw(self, tool_call_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM file_checkpoints WHERE tool_call_id = ?",
+                (tool_call_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "tool_call_id": row["tool_call_id"],
+            "session_id": row["session_id"],
+            "file_path": row["file_path"],
+            "existed": bool(row["existed"]),
+            "original_content": row["original_content"],
+            "reverted": bool(row["reverted"]),
+            "created_at": row["created_at"],
+        }
+
+    def mark_checkpoint_reverted(self, tool_call_id: str) -> FileCheckpointResponse | None:
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE file_checkpoints SET reverted = 1 WHERE tool_call_id = ?",
+                (tool_call_id,),
+            )
+            if cur.rowcount == 0:
+                return None
+            row = conn.execute(
+                "SELECT tool_call_id, session_id, file_path, existed, reverted, created_at "
+                "FROM file_checkpoints WHERE tool_call_id = ?",
+                (tool_call_id,),
+            ).fetchone()
+        return (
+            FileCheckpointResponse(
+                tool_call_id=row["tool_call_id"],
+                session_id=row["session_id"],
+                file_path=row["file_path"],
+                existed=bool(row["existed"]),
+                reverted=bool(row["reverted"]),
+                created_at=row["created_at"],
+            )
+            if row
+            else None
+        )
 
     @staticmethod
     def _row_to_mcp(row: sqlite3.Row) -> dict[str, Any]:

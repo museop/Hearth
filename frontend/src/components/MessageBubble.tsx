@@ -13,7 +13,7 @@ import {
   RotateCcw,
   User,
 } from 'lucide-react'
-import type { Message, PendingApproval } from '../types'
+import type { FileCheckpoint, Message, PendingApproval } from '../types'
 import { ThinkingBlock } from './ThinkingBlock'
 import { ToolCallCard } from './ToolCallCard'
 
@@ -68,10 +68,12 @@ interface MessageBubbleProps {
   toolResultsById: Map<string, Message>
   runningToolIds: Set<string>
   pendingApprovalsByToolId: Map<string, PendingApproval>
+  checkpointsByToolId?: Map<string, FileCheckpoint>
   isLastAssistant?: boolean
   disabled?: boolean
   onApprove: (approvalId: string, allowForSession?: boolean) => void
   onReject: (approvalId: string, reason: string) => void
+  onRevertCheckpoint?: (toolCallId: string) => Promise<void> | void
   onEditResend?: (messageId: string, newContent: string) => void
   onRegenerate?: () => void
 }
@@ -81,10 +83,12 @@ export function MessageBubble({
   toolResultsById,
   runningToolIds,
   pendingApprovalsByToolId,
+  checkpointsByToolId,
   isLastAssistant = false,
   disabled = false,
   onApprove,
   onReject,
+  onRevertCheckpoint,
   onEditResend,
   onRegenerate,
 }: MessageBubbleProps) {
@@ -250,8 +254,10 @@ export function MessageBubble({
                 resultMessage={toolResultsById.get(tc.id)}
                 isRunning={runningToolIds.has(tc.id)}
                 pendingApproval={pendingApprovalsByToolId.get(tc.id)}
+                checkpoint={checkpointsByToolId?.get(tc.id)}
                 onApprove={onApprove}
                 onReject={onReject}
+                onRevert={onRevertCheckpoint}
               />
             ))}
           </div>
