@@ -4,6 +4,7 @@ export type McpTransport = 'stdio' | 'http' | 'sse'
 export interface Settings {
   base_url: string
   api_key: string
+  has_api_key?: boolean
   model: string
   active_profile_id?: string | null
   system_prompt: string
@@ -21,6 +22,7 @@ export interface ProviderProfile {
   name: string
   base_url: string
   api_key: string
+  has_api_key?: boolean
   default_model: string
   created_at: string
 }
