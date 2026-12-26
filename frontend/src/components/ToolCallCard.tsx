@@ -18,6 +18,7 @@ interface ToolCallCardProps {
   toolCall: ToolCallData
   resultMessage?: Message
   isRunning?: boolean
+  liveOutput?: string
   pendingApproval?: PendingApproval
   checkpoint?: FileCheckpoint
   onApprove?: (approvalId: string, allowForSession?: boolean) => void
@@ -29,6 +30,7 @@ export function ToolCallCard({
   toolCall,
   resultMessage,
   isRunning = false,
+  liveOutput = '',
   pendingApproval,
   checkpoint,
   onApprove,
@@ -119,7 +121,7 @@ export function ToolCallCard({
         </span>
       </button>
 
-      {(expanded || status === 'approval') && (
+      {(expanded || status === 'approval' || (isRunning && Boolean(liveOutput))) && (
         <div className="px-3 pb-3 pt-1.5 space-y-2 border-t border-zinc-800/80">
           <div>
             <div className="text-[11px] uppercase tracking-wider text-zinc-500 mb-1">Arguments</div>
@@ -127,6 +129,15 @@ export function ToolCallCard({
               {formattedArgs}
             </pre>
           </div>
+
+          {isRunning && liveOutput && (
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-sky-400 mb-1">Live Output</div>
+              <pre className="p-2 rounded bg-zinc-950 border border-sky-500/30 text-zinc-200 overflow-x-auto max-h-60 whitespace-pre-wrap font-mono text-[11px]">
+                {liveOutput}
+              </pre>
+            </div>
+          )}
 
           {status === 'approval' && pendingApproval && (
             <div className="pt-1 space-y-2">

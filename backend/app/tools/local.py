@@ -5,7 +5,7 @@ import difflib
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 MAX_OUTPUT_CHARS = 16000
 IGNORED_DIRS = {".git", "node_modules", ".venv", "__pycache__", "dist", ".pytest_cache"}
@@ -271,6 +271,7 @@ async def run_shell(
     args: dict[str, Any],
     workspace_dir: str,
     restrict_to_workspace: bool = False,
+    on_output: Callable[[str], Awaitable[None]] | None = None,
 ) -> str:
     command = str(args.get("command", "")).strip()
     if not command:
@@ -289,15 +290,38 @@ async def run_shell(
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
+
+    stdout_chunks: list[str] = []
+    stderr_chunks: list[str] = []
+
+    async def _drain(stream: asyncio.StreamReader | None, bucket: list[str]) -> None:
+        if stream is None:
+            return
+        while True:
+            data = await stream.read(1024)
+            if not data:
+                break
+            text = data.decode("utf-8", errors="replace")
+            bucket.append(text)
+            if on_output is not None:
+                await on_output(text)
+
     try:
-        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        await asyncio.wait_for(
+            asyncio.gather(
+                _drain(proc.stdout, stdout_chunks),
+                _drain(proc.stderr, stderr_chunks),
+                proc.wait(),
+            ),
+            timeout=timeout,
+        )
     except asyncio.TimeoutError:
         proc.kill()
-        await proc.communicate()
+        await proc.wait()
         return f"Error: Command timed out after {timeout}s."
 
-    stdout = stdout_b.decode("utf-8", errors="replace").strip()
-    stderr = stderr_b.decode("utf-8", errors="replace").strip()
+    stdout = "".join(stdout_chunks).strip()
+    stderr = "".join(stderr_chunks).strip()
     parts = [f"Exit code: {proc.returncode}"]
     if stdout:
         parts.append(f"STDOUT:\n{stdout}")

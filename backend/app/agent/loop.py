@@ -410,13 +410,34 @@ class AgentRunner:
                         restrict_to_workspace=settings.restrict_to_workspace,
                     )
 
-                    result_text = await self.registry.execute(
-                        tc_name,
-                        tc_args,
-                        settings.workspace_dir,
-                        restrict_to_workspace=settings.restrict_to_workspace,
-                        disabled_tools=disabled_tools,
-                    )
+                    output_queue: asyncio.Queue[str | None] = asyncio.Queue()
+
+                    async def _on_tool_output(chunk: str) -> None:
+                        await output_queue.put(chunk)
+
+                    async def _run_tool() -> str:
+                        try:
+                            return await self.registry.execute(
+                                tc_name,
+                                tc_args,
+                                settings.workspace_dir,
+                                restrict_to_workspace=settings.restrict_to_workspace,
+                                disabled_tools=disabled_tools,
+                                on_output=_on_tool_output,
+                            )
+                        finally:
+                            await output_queue.put(None)
+
+                    tool_task = asyncio.create_task(_run_tool())
+                    while True:
+                        chunk = await output_queue.get()
+                        if chunk is None:
+                            break
+                        yield (
+                            "tool_output_delta",
+                            {"tool_call_id": tc_id, "chunk": chunk},
+                        )
+                    result_text = await tool_task
                     status = "error" if result_text.startswith("Error:") else "done"
                     if status == "done" and snapshot is not None:
                         snap_path, snap_existed, snap_content = snapshot
