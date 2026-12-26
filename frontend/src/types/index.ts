@@ -85,6 +85,23 @@ export interface McpToolSummary {
   description: string
 }
 
+export interface McpPromptSummary {
+  server_id: string
+  server_name: string
+  name: string
+  description: string
+  arguments: string[]
+}
+
+export interface McpResourceSummary {
+  server_id: string
+  server_name: string
+  uri: string
+  name: string
+  description: string
+  mime_type: string
+}
+
 export interface McpServer {
   id: string
   name: string
@@ -98,6 +115,8 @@ export interface McpServer {
   connected: boolean
   error?: string | null
   tools: McpToolSummary[]
+  prompts?: McpPromptSummary[]
+  resources?: McpResourceSummary[]
   created_at: string
 }
 

@@ -271,6 +271,32 @@ export function McpModal({ open, servers, onClose, onChanged }: McpModalProps) {
                         ))}
                       </div>
                     )}
+                    {srv.prompts && srv.prompts.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {srv.prompts.map((p) => (
+                          <span
+                            key={`${srv.id}-${p.name}`}
+                            title={p.description}
+                            className="px-1.5 py-0.5 rounded bg-violet-950/40 border border-violet-500/30 text-[11px] font-mono text-violet-300"
+                          >
+                            /{srv.name}:{p.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {srv.resources && srv.resources.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {srv.resources.map((r) => (
+                          <span
+                            key={r.uri}
+                            title={r.uri}
+                            className="px-1.5 py-0.5 rounded bg-sky-950/40 border border-sky-500/30 text-[11px] font-mono text-sky-300"
+                          >
+                            {r.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )
               })

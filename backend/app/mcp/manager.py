@@ -14,7 +14,7 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 from mcp.client.streamable_http import streamable_http_client
 
 from app.db import Database
-from app.schemas import McpServerResponse, McpToolSummary
+from app.schemas import McpPromptSummary, McpResourceSummary, McpServerResponse, McpToolSummary
 from app.tools.registry import ToolDef, ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -28,6 +28,8 @@ class _ConnectedServer:
     session: ClientSession
     tools: list[McpToolSummary] = field(default_factory=list)
     tool_defs: list[ToolDef] = field(default_factory=list)
+    prompts: list[McpPromptSummary] = field(default_factory=list)
+    resources: list[McpResourceSummary] = field(default_factory=list)
 
 
 class McpManager:
@@ -128,6 +130,46 @@ class McpManager:
                         )
                     )
 
+                # Discover MCP prompts (optional capability)
+                prompt_summaries: list[McpPromptSummary] = []
+                try:
+                    prompts_resp = await asyncio.wait_for(session.list_prompts(), timeout=15.0)
+                    for p in getattr(prompts_resp, "prompts", []):
+                        p_args = [
+                            str(getattr(a, "name", ""))
+                            for a in (getattr(p, "arguments", None) or [])
+                            if getattr(a, "name", None)
+                        ]
+                        prompt_summaries.append(
+                            McpPromptSummary(
+                                server_id=server_id,
+                                server_name=cfg["name"],
+                                name=str(p.name),
+                                description=str(getattr(p, "description", None) or ""),
+                                arguments=p_args,
+                            )
+                        )
+                except Exception:
+                    pass
+
+                # Discover MCP resources (optional capability)
+                resource_summaries: list[McpResourceSummary] = []
+                try:
+                    resources_resp = await asyncio.wait_for(session.list_resources(), timeout=15.0)
+                    for res in getattr(resources_resp, "resources", []):
+                        resource_summaries.append(
+                            McpResourceSummary(
+                                server_id=server_id,
+                                server_name=cfg["name"],
+                                uri=str(res.uri),
+                                name=str(getattr(res, "name", None) or res.uri),
+                                description=str(getattr(res, "description", None) or ""),
+                                mime_type=str(getattr(res, "mimeType", None) or ""),
+                            )
+                        )
+                except Exception:
+                    pass
+
                 self._connections[server_id] = _ConnectedServer(
                     server_id=server_id,
                     name=cfg["name"],
@@ -135,6 +177,8 @@ class McpManager:
                     session=session,
                     tools=summaries,
                     tool_defs=tool_defs,
+                    prompts=prompt_summaries,
+                    resources=resource_summaries,
                 )
                 self._errors.pop(server_id, None)
             except Exception as exc:
@@ -163,9 +207,92 @@ class McpManager:
 
     def _sync_registry(self) -> None:
         all_mcp_tools: list[ToolDef] = []
+        has_resources = False
         for conn in self._connections.values():
             all_mcp_tools.extend(conn.tool_defs)
+            if conn.resources:
+                has_resources = True
+        if has_resources:
+            all_mcp_tools.append(
+                ToolDef(
+                    name="read_mcp_resource",
+                    description="Read a resource exposed by a connected MCP server by server_name and uri.",
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "server_name": {"type": "string", "description": "Connected MCP server name."},
+                            "uri": {"type": "string", "description": "Resource URI to read."},
+                        },
+                        "required": ["server_name", "uri"],
+                    },
+                    risk_level="safe",
+                    source="mcp",
+                    handler=self._read_resource_tool_handler,
+                )
+            )
         self.registry.set_mcp_tools(all_mcp_tools)
+
+    async def _read_resource_tool_handler(self, args: dict[str, Any], _workspace_dir: str) -> str:
+        server_name = str(args.get("server_name", "")).strip()
+        uri = str(args.get("uri", "")).strip()
+        if not server_name or not uri:
+            return "Error: 'server_name' and 'uri' are required."
+        target = next((c for c in self._connections.values() if c.name == server_name), None)
+        if target is None:
+            return f"Error: MCP server '{server_name}' is not connected."
+        return await self.read_resource(target.server_id, uri)
+
+    def list_all_prompts(self) -> list[McpPromptSummary]:
+        out: list[McpPromptSummary] = []
+        for conn in self._connections.values():
+            out.extend(conn.prompts)
+        return out
+
+    def list_all_resources(self) -> list[McpResourceSummary]:
+        out: list[McpResourceSummary] = []
+        for conn in self._connections.values():
+            out.extend(conn.resources)
+        return out
+
+    async def get_prompt(
+        self,
+        server_id: str,
+        prompt_name: str,
+        arguments: dict[str, str] | None = None,
+    ) -> str:
+        conn = self._connections.get(server_id)
+        if conn is None:
+            raise ValueError("MCP server is not connected")
+        resp = await asyncio.wait_for(
+            conn.session.get_prompt(prompt_name, arguments=arguments or None),
+            timeout=30.0,
+        )
+        parts: list[str] = []
+        for msg in getattr(resp, "messages", []):
+            content = getattr(msg, "content", None)
+            if isinstance(content, str):
+                parts.append(content)
+            elif getattr(content, "text", None):
+                parts.append(str(content.text))
+            elif content is not None:
+                parts.append(str(content))
+        return "\n\n".join(parts).strip()
+
+    async def read_resource(self, server_id: str, uri: str) -> str:
+        conn = self._connections.get(server_id)
+        if conn is None:
+            raise ValueError("MCP server is not connected")
+        resp = await asyncio.wait_for(conn.session.read_resource(uri), timeout=30.0)
+        parts: list[str] = []
+        for item in getattr(resp, "contents", []):
+            text = getattr(item, "text", None)
+            if text is not None:
+                parts.append(str(text))
+            elif getattr(item, "blob", None) is not None:
+                parts.append(f"[binary resource: {getattr(item, 'mimeType', 'application/octet-stream')}]")
+            else:
+                parts.append(str(item))
+        return "\n".join(parts) if parts else "Resource returned empty content."
 
     def _make_handler(self, server_id: str, original_name: str):
         async def _handler(args: dict[str, Any], _workspace_dir: str) -> str:
@@ -205,6 +332,8 @@ class McpManager:
                     connected=conn is not None,
                     error=self._errors.get(srv["id"]),
                     tools=conn.tools if conn else [],
+                    prompts=conn.prompts if conn else [],
+                    resources=conn.resources if conn else [],
                 )
             )
         return out

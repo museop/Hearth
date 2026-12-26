@@ -28,6 +28,7 @@ import { ThinkingBlock } from './components/ThinkingBlock'
 import type {
   AttachmentData,
   FileCheckpoint,
+  McpPromptSummary,
   McpServer,
   Message,
   PendingApproval,
@@ -65,6 +66,7 @@ export function App() {
   const [loadingHeaderModels, setLoadingHeaderModels] = useState(false)
   const [tools, setTools] = useState<ToolInfo[]>([])
   const [mcpServers, setMcpServers] = useState<McpServer[]>([])
+  const [mcpPrompts, setMcpPrompts] = useState<McpPromptSummary[]>([])
 
   const [input, setInput] = useState('')
   const [attachments, setAttachments] = useState<AttachmentData[]>([])
@@ -135,18 +137,20 @@ export function App() {
   }
 
   const refreshMetadata = useCallback(async () => {
-    const [cfg, profileList, presetList, toolList, mcpList] = await Promise.all([
+    const [cfg, profileList, presetList, toolList, mcpList, mcpPromptList] = await Promise.all([
       api.getSettings(),
       api.listProfiles(),
       api.listPresets(),
       api.listTools(),
       api.listMcpServers(),
+      api.listMcpPrompts().catch(() => [] as McpPromptSummary[]),
     ])
     setSettings(cfg)
     setProfiles(profileList)
     setPresets(presetList)
     setTools(toolList)
     setMcpServers(mcpList)
+    setMcpPrompts(mcpPromptList)
   }, [])
 
   const loadHeaderModels = useCallback(async () => {
@@ -554,7 +558,7 @@ export function App() {
   }
 
   const slashQuery = useMemo(() => {
-    const m = input.match(/^\/([a-zA-Z0-9_-]*)$/)
+    const m = input.match(/^\/([a-zA-Z0-9_:-]*)$/)
     return m ? m[1].toLowerCase() : null
   }, [input])
 
@@ -566,6 +570,24 @@ export function App() {
         p.title.toLowerCase().includes(slashQuery),
     )
   }, [presets, slashQuery])
+
+  const matchingMcpPrompts = useMemo(() => {
+    if (slashQuery === null) return []
+    return mcpPrompts.filter(
+      (p) =>
+        `${p.server_name}:${p.name}`.toLowerCase().includes(slashQuery) ||
+        p.description.toLowerCase().includes(slashQuery),
+    )
+  }, [mcpPrompts, slashQuery])
+
+  const applyMcpPrompt = async (prompt: McpPromptSummary) => {
+    try {
+      const res = await api.renderMcpPrompt(prompt.server_id, prompt.name)
+      setInput(res.text)
+    } catch (e) {
+      setStreamError(e instanceof Error ? e.message : 'MCP 프롬프트 로드 실패')
+    }
+  }
 
   const activeSession = sessions.find((s) => s.id === activeSessionId)
   const mcpConnectedCount = mcpServers.filter((s) => s.connected).length
@@ -865,10 +887,10 @@ export function App() {
         {/* Composer */}
         <div className="px-4 sm:px-8 pb-5 pt-2 bg-gradient-to-t from-zinc-950 via-zinc-950 to-transparent shrink-0">
           <div className="max-w-3xl mx-auto relative">
-            {matchingPresets.length > 0 && !isStreaming && (
-              <div className="absolute bottom-full mb-2 left-0 right-0 rounded-xl border border-zinc-800 bg-zinc-900 shadow-xl overflow-hidden z-20">
+            {(matchingPresets.length > 0 || matchingMcpPrompts.length > 0) && !isStreaming && (
+              <div className="absolute bottom-full mb-2 left-0 right-0 rounded-xl border border-zinc-800 bg-zinc-900 shadow-xl overflow-hidden z-20 max-h-64 overflow-y-auto">
                 <div className="px-3 py-1.5 text-[11px] text-zinc-500 border-b border-zinc-800">
-                  프롬프트 프리셋 (클릭 또는 Tab으로 적용)
+                  프롬프트 프리셋 & MCP Prompts (클릭 또는 Tab으로 적용)
                 </div>
                 {matchingPresets.map((preset) => (
                   <button
@@ -880,6 +902,20 @@ export function App() {
                     <span className="font-mono text-violet-300 shrink-0">/{preset.command}</span>
                     <span className="text-zinc-200 font-medium shrink-0">{preset.title}</span>
                     <span className="text-zinc-500 truncate">{preset.content}</span>
+                  </button>
+                ))}
+                {matchingMcpPrompts.map((mp) => (
+                  <button
+                    key={`${mp.server_id}:${mp.name}`}
+                    type="button"
+                    onClick={() => applyMcpPrompt(mp)}
+                    className="w-full text-left px-3 py-2 hover:bg-zinc-800 flex items-baseline gap-2 text-xs transition-colors cursor-pointer"
+                  >
+                    <span className="font-mono text-emerald-300 shrink-0">
+                      /{mp.server_name}:{mp.name}
+                    </span>
+                    <span className="text-zinc-400 text-[11px] shrink-0">[MCP]</span>
+                    <span className="text-zinc-500 truncate">{mp.description}</span>
                   </button>
                 ))}
               </div>
