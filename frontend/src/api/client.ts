@@ -139,6 +139,10 @@ export const api = {
     return jsonRequest<{ models: string[] }>(`/api/models${qs ? `?${qs}` : ''}`)
   },
   listTools: () => jsonRequest<ToolInfo[]>('/api/tools'),
+  getWorkspaceInstructions: () =>
+    jsonRequest<{ filename: string | null; chars: number; enabled: boolean }>(
+      '/api/workspace/instructions',
+    ),
   listPresets: () => jsonRequest<PromptPreset[]>('/api/presets'),
   createPreset: (payload: { command: string; title: string; content: string }) =>
     jsonRequest<PromptPreset>('/api/presets', {

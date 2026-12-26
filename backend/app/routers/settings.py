@@ -18,6 +18,7 @@ from app.schemas import (
     ToolInfo,
 )
 from app.state import AppContext, get_ctx
+from app.tools.local import load_workspace_instructions
 
 router = APIRouter(prefix="/api", tags=["settings"])
 
@@ -109,6 +110,15 @@ async def list_models(
 def list_tools(ctx: AppContext = Depends(get_ctx)) -> list[ToolInfo]:
     disabled = set(ctx.db.get_settings().disabled_tools)
     return ctx.registry.list_info(disabled_tools=disabled)
+
+
+@router.get("/workspace/instructions")
+def get_workspace_instructions(ctx: AppContext = Depends(get_ctx)) -> dict[str, object]:
+    settings = ctx.db.get_settings()
+    if not settings.load_workspace_instructions:
+        return {"filename": None, "chars": 0, "enabled": False}
+    fname, text = load_workspace_instructions(settings.workspace_dir)
+    return {"filename": fname, "chars": len(text), "enabled": True}
 
 
 @router.get("/presets", response_model=list[PromptPresetResponse])

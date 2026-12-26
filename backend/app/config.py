@@ -20,6 +20,7 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "system_prompt": DEFAULT_SYSTEM_PROMPT,
     "workspace_dir": str(PROJECT_ROOT),
     "restrict_to_workspace": True,
+    "load_workspace_instructions": True,
     "approval_mode": "risky_only",  # risky_only | always | never
     "disabled_tools": [],
     "max_steps": 15,

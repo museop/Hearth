@@ -32,6 +32,7 @@ export function SettingsModal({
 
   const [newProfileName, setNewProfileName] = useState('')
   const [profileBusy, setProfileBusy] = useState(false)
+  const [loadedInstFile, setLoadedInstFile] = useState<string | null>(null)
 
   const [presetCmd, setPresetCmd] = useState('')
   const [presetTitle, setPresetTitle] = useState('')
@@ -42,6 +43,10 @@ export function SettingsModal({
       setForm(settings)
       setError(null)
       setNewProfileName('')
+      api
+        .getWorkspaceInstructions()
+        .then((res) => setLoadedInstFile(res.filename))
+        .catch(() => setLoadedInstFile(null))
     }
   }, [open, settings])
 
@@ -344,6 +349,24 @@ export function SettingsModal({
                   className="rounded border-zinc-700 bg-zinc-900 accent-violet-500"
                 />
                 작업 디렉터리 내부로만 파일·셸 경로 접근 제한 (권장)
+              </label>
+              <label className="flex items-center gap-2 text-xs text-zinc-400 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={form.load_workspace_instructions}
+                  onChange={(e) =>
+                    setForm({ ...form, load_workspace_instructions: e.target.checked })
+                  }
+                  className="rounded border-zinc-700 bg-zinc-900 accent-violet-500"
+                />
+                <span>
+                  워크스페이스 규칙 파일(<code>.hearth.md</code> / <code>AGENTS.md</code>) 자동 로드
+                </span>
+                {loadedInstFile && form.load_workspace_instructions && (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-950/50 border border-emerald-500/30 text-[10px] font-mono text-emerald-300">
+                    {loadedInstFile} 감지됨
+                  </span>
+                )}
               </label>
             </div>
             <div>

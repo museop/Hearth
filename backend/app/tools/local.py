@@ -8,7 +8,31 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 MAX_OUTPUT_CHARS = 16000
+MAX_INSTRUCTIONS_CHARS = 12000
+INSTRUCTION_FILENAMES = (".hearth.md", "AGENTS.md")
 IGNORED_DIRS = {".git", "node_modules", ".venv", "__pycache__", "dist", ".pytest_cache"}
+
+
+def load_workspace_instructions(
+    workspace_dir: str,
+    max_chars: int = MAX_INSTRUCTIONS_CHARS,
+) -> tuple[str | None, str]:
+    """Loads .hearth.md or AGENTS.md from workspace root if present."""
+    if not workspace_dir:
+        return None, ""
+    root = Path(workspace_dir).expanduser().resolve()
+    if not root.exists() or not root.is_dir():
+        return None, ""
+    for fname in INSTRUCTION_FILENAMES:
+        candidate = root / fname
+        if candidate.exists() and candidate.is_file():
+            try:
+                text = candidate.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                continue
+            if text:
+                return fname, _truncate(text, limit=max_chars)
+    return None, ""
 
 
 def _resolve_path(

@@ -9,7 +9,7 @@ from app.agent.approvals import ApprovalManager
 from app.db import Database
 from app.llm.client import OpenAICompatClient
 from app.schemas import ApprovalDecision, AttachmentData, CompactResponse, MessageResponse, Settings
-from app.tools.local import capture_file_snapshot, preview_file_diff
+from app.tools.local import capture_file_snapshot, load_workspace_instructions, preview_file_diff
 from app.tools.registry import ToolRegistry
 
 ClientFactory = Callable[[Settings], OpenAICompatClient]
@@ -39,6 +39,12 @@ def _format_openai_messages(
     if settings.workspace_dir:
         ws_note = f"\n\nCurrent local workspace directory: {settings.workspace_dir}"
         system_text = (system_text + ws_note).strip()
+        if settings.load_workspace_instructions:
+            inst_name, inst_text = load_workspace_instructions(settings.workspace_dir)
+            if inst_name and inst_text:
+                system_text = (
+                    f"{system_text}\n\nProject instructions ({inst_name}):\n{inst_text}"
+                ).strip()
     if not enable_thinking and "qwen3" in (settings.model or "").lower():
         system_text = (system_text + "\n/no_think").strip()
 
