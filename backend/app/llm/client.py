@@ -233,3 +233,10 @@ class OpenAICompatClient:
         parser = ThinkStreamParser()
         parts = [t for k, t in parser.feed(content) + parser.flush() if k == "content"]
         return "".join(parts).strip()
+
+    async def embed_texts(self, texts: list[str], model: str) -> list[list[float]]:
+        if not texts:
+            return []
+        resp = await self._client.embeddings.create(model=model, input=texts)
+        ordered = sorted(resp.data, key=lambda item: getattr(item, "index", 0))
+        return [list(item.embedding) for item in ordered]

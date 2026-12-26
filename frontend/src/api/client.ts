@@ -10,6 +10,7 @@ import type {
   PendingApproval,
   PromptPreset,
   ProviderProfile,
+  RagStatus,
   Session,
   Settings,
   ToolInfo,
@@ -145,6 +146,9 @@ export const api = {
     jsonRequest<{ filename: string | null; chars: number; enabled: boolean }>(
       '/api/workspace/instructions',
     ),
+  getRagStatus: () => jsonRequest<RagStatus>('/api/rag/status'),
+  indexRagWorkspace: () =>
+    jsonRequest<RagStatus>('/api/rag/index', { method: 'POST' }),
   getOllamaPs: () => jsonRequest<OllamaStatus>('/api/ollama/ps'),
   unloadOllamaModel: (model: string) =>
     jsonRequest<{ unloaded: boolean; model: string }>('/api/ollama/unload', {

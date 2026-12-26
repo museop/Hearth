@@ -13,6 +13,7 @@ from app.schemas import (
     ProviderProfileCreate,
     ProviderProfileResponse,
     ProviderProfileUpdate,
+    RagStatusResponse,
     Settings,
     SettingsUpdate,
     ToolInfo,
@@ -145,6 +146,19 @@ def get_workspace_instructions(ctx: AppContext = Depends(get_ctx)) -> dict[str, 
         return {"filename": None, "chars": 0, "enabled": False}
     fname, text = load_workspace_instructions(settings.workspace_dir)
     return {"filename": fname, "chars": len(text), "enabled": True}
+
+
+@router.get("/rag/status", response_model=RagStatusResponse)
+def get_rag_status(ctx: AppContext = Depends(get_ctx)) -> RagStatusResponse:
+    return ctx.rag.get_status()
+
+
+@router.post("/rag/index", response_model=RagStatusResponse)
+async def index_rag_workspace(ctx: AppContext = Depends(get_ctx)) -> RagStatusResponse:
+    try:
+        return await ctx.rag.index_workspace()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to index workspace: {exc}") from exc
 
 
 @router.get("/presets", response_model=list[PromptPresetResponse])

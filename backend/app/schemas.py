@@ -13,6 +13,7 @@ class Settings(BaseModel):
     api_key: str = "ollama"
     has_api_key: bool = True
     model: str = "qwen3:8b"
+    embedding_model: str = "nomic-embed-text"
     active_profile_id: str | None = None
     system_prompt: str = ""
     workspace_dir: str = ""
@@ -28,6 +29,7 @@ class SettingsUpdate(BaseModel):
     base_url: str | None = None
     api_key: str | None = None
     model: str | None = None
+    embedding_model: str | None = None
     active_profile_id: str | None = None
     system_prompt: str | None = None
     workspace_dir: str | None = None
@@ -287,3 +289,11 @@ class OllamaUnloadRequest(BaseModel):
 class OllamaPreloadRequest(BaseModel):
     model: str = Field(min_length=1)
     keep_alive: str | int = -1
+
+
+class RagStatusResponse(BaseModel):
+    workspace_dir: str
+    embedding_model: str
+    file_count: int = 0
+    chunk_count: int = 0
+    updated_at: str | None = None
