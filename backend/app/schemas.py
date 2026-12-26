@@ -16,6 +16,7 @@ class Settings(BaseModel):
     system_prompt: str = ""
     workspace_dir: str = ""
     restrict_to_workspace: bool = True
+    load_workspace_instructions: bool = True
     approval_mode: ApprovalMode = "risky_only"
     disabled_tools: list[str] = Field(default_factory=list)
     max_steps: int = Field(default=15, ge=1, le=50)
@@ -30,6 +31,7 @@ class SettingsUpdate(BaseModel):
     system_prompt: str | None = None
     workspace_dir: str | None = None
     restrict_to_workspace: bool | None = None
+    load_workspace_instructions: bool | None = None
     approval_mode: ApprovalMode | None = None
     disabled_tools: list[str] | None = None
     max_steps: int | None = Field(default=None, ge=1, le=50)

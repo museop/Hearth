@@ -46,6 +46,7 @@ const INITIAL_SETTINGS: Settings = {
   system_prompt: '',
   workspace_dir: '',
   restrict_to_workspace: true,
+  load_workspace_instructions: true,
   approval_mode: 'risky_only',
   disabled_tools: [],
   max_steps: 15,

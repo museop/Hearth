@@ -9,6 +9,7 @@ export interface Settings {
   system_prompt: string
   workspace_dir: string
   restrict_to_workspace: boolean
+  load_workspace_instructions: boolean
   approval_mode: ApprovalMode
   disabled_tools: string[]
   max_steps: number
